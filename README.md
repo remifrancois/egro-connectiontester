@@ -1,21 +1,21 @@
 # Connection Tester
 
-A small local web app that tests your internet connection from your own machine to Kiro, AWS, Cloudflare, Google, or any host you choose.
+A small local web app that tests your internet connection from your own machine to Kiro, AWS, Anthropic, OpenAI, Cloudflare, Google, or any host you choose.
 
 The **Simple / Enhanced** switch in the top bar chooses between a plain ping and the full tool. The choice is remembered.
 
 **Simple**
-- **Ping**: ICMP echo plus a TCP :443 check, with latency colours.
+- **Ping**: ICMP echo plus a TCP :443 check, with latency colours. Select several endpoints (up to 6) to ping them together and get each result plus the **average**.
 
 **Enhanced** (adds)
-- **HTTPS check**: DNS, TCP, TLS handshake, server wait and time to first byte of a real HTTPS request.
-- **Monitor**: continuous ping like `ping -t` (or `-n` count). Flags every timeout. Median, P95, P99 and jitter. Chart with hover tooltip, 1 min to 1 hour window and a median trend line. Overlay several endpoints (Kiro, Anthropic, OpenAI, Cloudflare, Google, AWS). Optional sound and desktop notification on outage.
+- **HTTPS check**: DNS, TCP, TLS handshake, server wait and time to first byte of a real HTTPS request, per selected endpoint with an average.
+- **Monitor**: continuous ping like `ping -t` (or `-n` count). Flags every timeout. Median, P95, P99 and jitter. Chart with hover tooltip, 1 min to 1 hour window and a median trend line. Monitors all selected endpoints together, overlaid on the chart, with an average row. Optional sound and desktop notification on outage.
 - **Regions**: latency to 31 AWS regions, filterable and sortable, best-region marker, retest failed only.
-- **Speed test**: latency, jitter, DNS lookup, download and upload, with a saved history.
-- **History**: save a session (with raw samples) with connection type, place, network details and notes. Search, filter, edit, per-session chart, compare sessions, averages by connection type and place. Export JSON or CSV, import JSON.
+- **Speed test**: latency, jitter, DNS lookup, download and upload. When a test finishes you can save it to History (connection type, place, notes), as you can for a monitor run.
+- **History**: saved monitor runs (with raw samples) and speed tests, each tagged with a **Ping** or **Speed test** badge, connection type, place, network details and notes. Search, filter by test type, connection and place, edit, per-session chart, compare up to 4 sessions, averages by connection type and place. Export JSON or CSV, import JSON.
 
 **Both**
-- **Endpoint selector**: Kiro, AWS, OpenAI, Anthropic, Cloudflare, Google presets, or a custom domain / IPv4.
+- **Endpoint selector**: Kiro, AWS, OpenAI, Anthropic, Cloudflare, Google presets, or custom domains / IPv4. Pick them in the welcome pop-up or with the **Endpoints** button in the top bar; one endpoint or up to 6.
 - Dark / light mode, welcome pop-up, Features and Changelog pages.
 
 Built with **Kiro v3**.
@@ -40,7 +40,7 @@ Open <http://127.0.0.1:3000>.
 | `PORT` | `3000` | Listening port |
 | `HOST` | `127.0.0.1` | Bind address. Keep it on loopback (see Security). |
 
-Tests: `npm test` (Node built-in test runner, no dependencies).
+Tests: `npm test` runs the unit tests and the security integration tests (Node built-in test runner, no dependencies). The security tests start the server on port 3187 with a temporary data folder.
 
 ### Docker
 
@@ -51,11 +51,23 @@ docker run --rm --cap-add NET_RAW -p 127.0.0.1:3000:3000 -v ct-data:/app/data co
 
 Always publish on `127.0.0.1` as shown. The server listens on `0.0.0.0` inside the container so the published port reaches it, and the app has no login. Open <http://127.0.0.1:3000>. The Docker image has no macOS network details.
 
+## Project layout
+
+| Path | Purpose |
+| --- | --- |
+| `server.js` | HTTP server, ping / HTTPS / DNS probes, regions, speed test, history API |
+| `public/index.html`, `app.css`, `app.js` | The UI |
+| `public/stats.js` | Median, percentile and jitter helpers, shared by the browser and the tests |
+| `public/mode.js` | Applies the saved Simple / Enhanced mode before first paint |
+| `test/` | Unit tests and security integration tests |
+| `data/` | Your saved history (created on first save, git-ignored) |
+| `SECURITY-AUDIT.md` | Security audit report |
+
 ## Build stack
 
 - Kiro v3 (AI-assisted development)
 - Node.js, built-in `http`, `net`, `dns`, `child_process`, `fetch` only
-- Plain HTML, CSS and JavaScript front end (`index.html`, `app.css`, `app.js`, `stats.js`), canvas chart, no framework, no build step
+- Plain HTML, CSS and JavaScript front end (`index.html`, `app.css`, `app.js`, `stats.js`, `mode.js`), canvas chart, no framework, no build step
 
 ## Security
 
@@ -65,7 +77,7 @@ Always publish on `127.0.0.1` as shown. The server listens on `0.0.0.0` inside t
 - Data files are owner-only (`data/` is mode 700, files 600). Request bodies are size-limited and concurrent API work is capped.
 - Full audit report: [SECURITY-AUDIT.md](SECURITY-AUDIT.md).
 - Hosts are validated (hostname or IPv4 only) and passed to `ping` without a shell.
-- History is stored in `data/history.json` and speed results in `data/speed.json` on your machine (it can contain your IP, Wi-Fi details and notes). It is git-ignored. Do not commit it.
+- History (monitor runs and speed tests) is stored in `data/history.json` on your machine. It can contain your IP, Wi-Fi details and notes. It is git-ignored. Do not commit it.
 
 ## Ergonomics and accessibility review
 
@@ -82,7 +94,7 @@ The UI was reviewed for ergonomics: skip link, keyboard navigation, visible focu
 
 Released under the [MIT License](LICENSE). Provided "as is", without warranty of any kind.
 
-Use this tool only against hosts you are allowed to test. AWS, Kiro, Cloudflare and Google are trademarks of their respective owners. This project is independent and is not affiliated with, endorsed by, or sponsored by them. The speed test is subject to Cloudflare's terms of use.
+Use this tool only against hosts you are allowed to test. AWS, Kiro, Anthropic, OpenAI, Cloudflare and Google are trademarks of their respective owners. This project is independent and is not affiliated with, endorsed by, or sponsored by them. The speed test is subject to Cloudflare's terms of use.
 
 ## Repository
 

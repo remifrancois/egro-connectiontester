@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.2.0
+- Welcome pop-up: choose the endpoint(s) to test. Tick one, or several (up to 6) from the presets or add your own domain / IPv4. The same picker opens from the new **Endpoints** button in the top bar.
+- Ping: with several endpoints selected, every endpoint is pinged in parallel. The cards show the average ICMP latency, packet loss and TCP :443 time, with a table per endpoint and an "Average of N" row. The chart plots the average.
+- HTTPS check: one row per endpoint plus an average row.
+- Monitor: the selected endpoints are monitored together and overlaid on the chart (this replaces the "Also monitor" checkboxes). The comparison table has an "Average of N" row.
+- Fixed: the comparison table in the Monitor failed when several endpoints were monitored.
+- Fixed: activating a button or checkbox inside a pop-up with the keyboard (Space / Enter) closed the pop-up, because it was treated as a click outside.
+
 ## 2.1.0
 - Speed test: when a test completes, the same "Save to history" pop-up as the monitor is offered (connection type, place, Wi-Fi name, network details, notes). Results are no longer saved silently.
 - History: new badge column (Ping / Speed test) and a filter by test type. Speed tests show download, upload, latency, jitter and DNS. CSV export includes the test type and speed columns.

@@ -37,10 +37,13 @@
   </div>
   <div class="ep">
     <label for="prov">Endpoint</label>
-    <select id="prov" aria-label="Endpoint provider"></select>
-    <select id="hostSel" aria-label="Endpoint host"></select>
-    <input id="custom" placeholder="domain or IPv4, e.g. example.com" aria-label="Custom domain or IP" hidden size="28" maxlength="253">
+    <span class="epwrap" id="epSingle">
+      <select id="prov" aria-label="Endpoint provider"></select>
+      <select id="hostSel" aria-label="Endpoint host"></select>
+      <input id="custom" placeholder="domain or IPv4, e.g. example.com" aria-label="Custom domain or IP" hidden size="28" maxlength="253">
+    </span>
     <span id="epNow" class="mono"></span>
+    <button class="btn ghost sm" type="button" id="epEdit" title="Test several endpoints and average them"></button>
     <span class="live" id="live" role="status"><i></i>monitoring</span>
   </div>
 </header>
@@ -50,18 +53,21 @@
   <!-- PING -->
   <section id="ping" class="page" aria-labelledby="h-ping"><div class="split">
     <div class="col-test">
-      <h1 id="h-ping">Ping</h1><p class="sub">One-shot test from localhost to the selected endpoint (ICMP + TCP :443).</p>
+      <h1 id="h-ping">Ping</h1><p class="sub">One-shot test from localhost to the selected endpoint (ICMP + TCP :443). With several endpoints selected, the results are averaged.</p>
       <div class="row"><button class="btn" id="pingGo">Ping</button><button class="btn ghost enh" id="httpsGo" title="DNS, TCP, TLS and time to first byte over HTTPS">HTTPS check</button></div>
       <div class="status" id="pingStatus" role="status"><span class="dot"></span><span id="pingText">Ready</span></div>
       <div class="stats">
-        <div class="stat"><div class="label">ICMP avg</div><div class="val" id="icmpAvg">–</div></div>
-        <div class="stat"><div class="label">Packet loss</div><div class="val" id="icmpLoss">–</div></div>
-        <div class="stat"><div class="label">TCP :443</div><div class="val" id="tcpMs">–</div></div>
+        <div class="stat"><div class="label" id="lblIcmp">ICMP avg</div><div class="val" id="icmpAvg">–</div></div>
+        <div class="stat"><div class="label" id="lblLoss">Packet loss</div><div class="val" id="icmpLoss">–</div></div>
+        <div class="stat"><div class="label" id="lblTcp">TCP :443</div><div class="val" id="tcpMs">–</div></div>
       </div>
       <div class="enh" id="httpsBox" hidden>
         <h2>HTTPS check</h2>
         <table id="httpsTable"><tbody></tbody></table>
         <p class="hint">Measures a real HTTPS request (HEAD /), which shows API-level health better than ICMP or a bare TCP connect. Any HTTP status counts as reachable.</p>
+      </div>
+      <div id="pingList" hidden>
+        <table id="pingTable"><thead><tr><th>Endpoint</th><th>ICMP</th><th>Loss</th><th>TCP :443</th><th>Status</th></tr></thead><tbody></tbody></table>
       </div>
       <pre id="raw" hidden></pre>
       <p class="hint">ICMP may be filtered by some endpoints (AWS for example). The TCP :443 check confirms reachability in that case.</p>
@@ -88,7 +94,7 @@
         <label><input type="checkbox" id="mLogOn" checked> Show log</label>
         <label><input type="checkbox" id="mAlertOn"> Alert on outage (sound + notification)</label>
       </div>
-      <fieldset class="cmp" id="cmpBox"><legend>Also monitor (overlay on the chart)</legend></fieldset>
+      <div class="cmp" id="monEps"><span class="muted" id="monEpsTxt"></span> <button class="btn ghost sm" type="button" id="monEpsEdit">Change endpoints</button></div>
       <div class="status" id="mStatus" role="status" aria-live="polite"><span class="dot"></span><span id="mText">Idle</span></div>
       <div class="alert" id="mAlert" role="alert"></div>
       <div class="stats dense">
@@ -235,7 +241,7 @@
       <div><div class="ic">🌍</div><h3>AWS regions <small>(enhanced)</small></h3><p>Latency to 31 regions, filterable and sortable, with a best-region marker and a button that retests only the failures.</p></div>
       <div><div class="ic">🚀</div><h3>Speed test <small>(enhanced)</small></h3><p>Latency, jitter, DNS lookup time, download and upload, with a saved history of results.</p></div>
       <div><div class="ic">🗂️</div><h3>History <small>(enhanced)</small></h3><p>Search and filter sessions, edit them, replay each one on a chart, compare sessions and see averages by connection type and place. Export JSON or CSV, import JSON.</p></div>
-      <div><div class="ic">🎯</div><h3>Endpoint selector</h3><p>Kiro, AWS, OpenAI, Anthropic, Cloudflare, Google presets, or any domain / IPv4 of your own.</p></div>
+      <div><div class="ic">🎯</div><h3>Endpoint selector</h3><p>Kiro, AWS, OpenAI, Anthropic, Cloudflare, Google presets, or any domain / IPv4 of your own. Select several (up to 6) to average them in Ping and compare them in the Monitor.</p></div>
       <div><div class="ic">📶</div><h3>Network details</h3><p>Detects interface, IP, gateway and, on Wi-Fi, channel, band, signal and rate (macOS).</p></div>
       <div><div class="ic">🌗</div><h3>Dark / light mode</h3><p>Follows your system setting on first load, then remembers your choice.</p></div>
       <div><div class="ic">⌨️</div><h3>Accessible by design</h3><p>Keyboard navigation, visible focus, screen-reader labels, colours always paired with numbers, reduced-motion support.</p></div>
@@ -273,11 +279,21 @@
         <div class="row"><button class="btn" type="submit">Save</button><button class="btn ghost" type="button" id="fDetect">Detect network</button><button class="btn ghost" type="button" id="fDiscard">Discard</button><span id="fMsg" class="muted" role="status"></span></div>
       </form></dialog>
 
-<dialog id="welcome" aria-labelledby="w-title">
+<dialog id="epBox" class="wide" aria-labelledby="epTitle">
+  <h2 id="epTitle">Endpoints to test</h2>
+  <p class="muted" style="margin-top:0">Tick one endpoint, or several (up to 6) to average them. Ping, HTTPS check and Monitor use this selection.</p>
+  <div class="epPick" id="epPickD"></div>
+  <div class="row"><button class="btn" id="epDone" style="margin-left:auto">Done</button></div>
+</dialog>
+
+<dialog id="welcome" class="wide" aria-labelledby="w-title">
   <h2 id="w-title">⚡ Welcome to Connection Tester</h2>
   <p class="muted">Check your connection from this machine to Kiro, AWS, Anthropic, OpenAI or any host.</p>
+  <h3 style="margin:.8rem 0 .2rem">What do you want to test?</h3>
+  <p class="muted" style="margin:0 0 .2rem">Tick one endpoint, or several to get the average. You can change this later with the Endpoints button in the top bar.</p>
+  <div class="epPick" id="epPickW"></div>
   <ul>
-    <li>Pick an <strong>endpoint</strong> at the top (Kiro, AWS, OpenAI, Anthropic, Cloudflare, Google or your own).</li>
+    <li>Ping shows each endpoint and their <strong>average</strong>.</li>
     <li><strong>Simple</strong> mode is just a ping. Switch to <strong>Enhanced</strong> (top bar) for more.</li>
     <li>Enhanced: <strong>Monitor</strong> is a continuous <code>ping -t</code> with statistics and a chart, <strong>Regions</strong> ranks AWS regions, <strong>Speed test</strong> measures download / upload / DNS.</li>
     <li>Stop a monitor run to <strong>save it to History</strong> with where you were and how you were connected.</li>

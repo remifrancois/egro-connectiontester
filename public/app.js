@@ -1,5 +1,5 @@
 'use strict';
-const VERSION = '2.1.0';
+const VERSION = '2.2.0';
 const REPO_URL = 'https://github.com/remifrancois/egro-connectiontester';
 
 const $ = (id) => document.getElementById(id);
@@ -20,6 +20,7 @@ const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
 const fmt = (v, d = 0) => v == null ? '–' : v.toFixed(d);
 // Closes a dialog when the click lands on the backdrop (outside the dialog box), not on its padding.
 const closeOnBackdrop = (dlg) => dlg.addEventListener('click', (e) => {
+  if (e.target !== dlg) return;  // keyboard activation of a child button / checkbox reports clientX/Y = 0: never treat that as a backdrop click
   const r = dlg.getBoundingClientRect();
   if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) dlg.close();
 });
@@ -159,7 +160,7 @@ function route() {
 }
 addEventListener('hashchange', route);
 
-/* ---------- endpoint selector ---------- */
+/* ---------- endpoints (one or several) ---------- */
 const PRESETS = {
   Kiro: ['kiro.dev', 'q.us-east-1.amazonaws.com'],
   AWS: ['aws.amazon.com', 'ec2.us-east-1.amazonaws.com', 'ec2.eu-west-1.amazonaws.com', 'ec2.eu-west-3.amazonaws.com', 'ec2.eu-central-1.amazonaws.com'],
@@ -169,62 +170,134 @@ const PRESETS = {
   Google: ['8.8.8.8', 'google.com', 'dns.google'],
   Custom: [],
 };
+const MAX_EPS = 6;
+const PRESET_HOSTS = new Set(Object.values(PRESETS).flat());
+const HOST_RE = /^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$/;
+const validHostC = (h) => typeof h === 'string' && h.length > 0 && h.length <= 253 && HOST_RE.test(h);
+const meanOf = (a) => { const v = a.filter((x) => typeof x === 'number' && Number.isFinite(x)); return v.length ? v.reduce((x, y) => x + y, 0) / v.length : null; };
+
+// The selected endpoints. eps[0] is the primary one (used by the top-bar selector, the HTTPS check title and the monitor).
+let eps = []; try { eps = JSON.parse(lsGet('eps', '[]')); } catch { eps = []; }
+eps = [...new Set(Array.isArray(eps) ? eps : [])].filter(validHostC).slice(0, MAX_EPS);
+if (!eps.length) { // migrate the single endpoint saved by version 2.1 and earlier
+  const pv = PRESETS[lsGet('prov', 'Kiro')] ? lsGet('prov', 'Kiro') : 'Kiro', saved = lsGet('host', ''), cu = lsGet('custom', '').trim();
+  eps = [pv === 'Custom' ? (validHostC(cu) ? cu : PRESETS.Kiro[0]) : PRESETS[pv].includes(saved) ? saved : PRESETS[pv][0]];
+}
+let epLocked = false;
+const currentHost = () => eps[0] || '';
+
 $('prov').innerHTML = Object.keys(PRESETS).map((p) => `<option>${p}</option>`).join('');
-$('prov').value = PRESETS[lsGet('prov', 'Kiro')] ? lsGet('prov', 'Kiro') : 'Kiro';
-$('custom').value = lsGet('custom', '');
-function fillHosts() {
-  const p = $('prov').value, custom = p === 'Custom';
+function fillHostOptions() {
+  const custom = $('prov').value === 'Custom';
   $('hostSel').hidden = custom; $('custom').hidden = !custom;
-  $('hostSel').innerHTML = PRESETS[p].map((h) => `<option>${h}</option>`).join('');
-  const saved = lsGet('host', ''); if (PRESETS[p].includes(saved)) $('hostSel').value = saved;
+  $('hostSel').innerHTML = PRESETS[$('prov').value].map((h) => `<option>${h}</option>`).join('');
+}
+function showEp() {
+  const bad = eps.length === 1 && $('prov').value === 'Custom' && $('custom').value.trim() && !validHostC($('custom').value.trim());
+  $('epNow').textContent = eps.length > 1 ? `→ ${eps.length} endpoints: ${eps.join(', ')}` : bad ? '(invalid host, still using ' + eps[0] + ')' : '→ ' + eps[0];
+  $('epEdit').textContent = eps.length > 1 ? `Endpoints (${eps.length})` : 'Several endpoints…';
+  $('monEpsTxt').textContent = eps.length > 1 ? `Monitoring ${eps.length} endpoints: ${eps.join(', ')}. The chart overlays them.` : `Monitoring ${eps[0]}. Select more endpoints to compare them.`;
+}
+function syncTop() {
+  const single = eps.length === 1;
+  $('epSingle').hidden = !single;
+  if (single) {
+    const h = eps[0], pv = Object.keys(PRESETS).find((k) => PRESETS[k].includes(h)) || 'Custom';
+    $('prov').value = pv; fillHostOptions(); if (pv === 'Custom') $('custom').value = h; else $('hostSel').value = h;
+  }
   showEp();
 }
-const currentHost = () => $('prov').value === 'Custom' ? $('custom').value.trim() : $('hostSel').value;
-const showEp = () => { $('epNow').textContent = '→ ' + (currentHost() || '(enter a host)'); };
-$('prov').onchange = () => { lsSet('prov', $('prov').value); fillHosts(); };
-$('hostSel').onchange = () => { lsSet('host', $('hostSel').value); showEp(); };
-$('custom').oninput = () => { lsSet('custom', $('custom').value); showEp(); };
-const lockEp = (b) => ['prov', 'hostSel', 'custom'].forEach((i) => { $(i).disabled = b; });
-fillHosts();
+function setEps(list, o = {}) {
+  const next = [...new Set(list)].filter(validHostC).slice(0, MAX_EPS); if (!next.length) return;
+  eps = next; lsSet('eps', JSON.stringify(eps));
+  o.skipTop ? showEp() : syncTop(); renderPickers();
+}
+$('prov').onchange = () => {
+  fillHostOptions();
+  if ($('prov').value === 'Custom') { if (validHostC($('custom').value.trim())) setEps([$('custom').value.trim()], { skipTop: true }); else showEp(); }
+  else setEps([$('hostSel').value]);
+};
+$('hostSel').onchange = () => setEps([$('hostSel').value]);
+$('custom').oninput = () => { const v = $('custom').value.trim(); validHostC(v) ? setEps([v], { skipTop: true }) : showEp(); };
+const lockEp = (b) => { epLocked = b; ['prov', 'hostSel', 'custom', 'epEdit', 'monEpsEdit'].forEach((i) => { $(i).disabled = b; }); renderPickers(); };
+
+/* the picker is rendered in the welcome pop-up and in the "Endpoints" pop-up */
+function epNote(msg) { document.querySelectorAll('.epPick .epmsg').forEach((m) => { m.textContent = msg; }); }
+function renderPickers() {
+  document.querySelectorAll('.epPick').forEach((el) => {
+    const dis = epLocked ? 'disabled' : '', typed = (el.querySelector('.epcustom') || {}).value || '';
+    const fa = el.contains(document.activeElement) ? document.activeElement : null, fkey = fa ? (fa.dataset.ep || (fa.classList.contains('epcustom') ? '.epcustom' : '.epadd')) : null;
+    const box = (h) => `<label><input type="checkbox" data-ep="${esc(h)}" ${eps.includes(h) ? 'checked' : ''} ${dis}> ${esc(h)}</label>`;
+    el.innerHTML = Object.entries(PRESETS).filter(([g]) => g !== 'Custom').map(([g, hs]) => `<fieldset class="epgrp"><legend>${esc(g)}</legend>${hs.map(box).join('')}</fieldset>`).join('') +
+      `<div class="epcustomrow">${eps.filter((h) => !PRESET_HOSTS.has(h)).map(box).join('')}
+        <input class="epcustom" placeholder="Add a domain or IPv4" maxlength="253" aria-label="Add a custom endpoint" ${dis}><button type="button" class="btn ghost sm epadd" ${dis}>Add</button></div>
+      <p class="muted epmsg" role="status">${eps.length} of ${MAX_EPS} selected. ${eps.length > 1 ? 'Ping shows each endpoint and their average.' : 'Select several to average them.'}</p>`;
+    el.querySelector('.epcustom').value = typed;
+    if (fkey) { const t = fkey.startsWith('.') ? el.querySelector(fkey) : el.querySelector(`[data-ep="${CSS.escape(fkey)}"]`); if (t) t.focus(); }
+  });
+}
+function addCustomEp(el) {
+  const inp = el.querySelector('.epcustom'), v = inp.value.trim().toLowerCase();
+  if (!validHostC(v)) return epNote('Enter a valid domain name or IPv4 address.');
+  if (eps.includes(v)) { inp.value = ''; return; }
+  if (eps.length >= MAX_EPS) return epNote(`Up to ${MAX_EPS} endpoints.`);
+  inp.value = ''; setEps([...eps, v]);
+}
+document.querySelectorAll('.epPick').forEach((el) => {
+  el.addEventListener('change', (e) => {
+    const h = e.target.dataset && e.target.dataset.ep; if (!h) return;
+    if (e.target.checked) { if (eps.length >= MAX_EPS) { e.target.checked = false; return epNote(`Up to ${MAX_EPS} endpoints.`); } setEps([...eps, h]); }
+    else { if (eps.length <= 1) { e.target.checked = true; return epNote('Keep at least one endpoint.'); } setEps(eps.filter((x) => x !== h)); }
+  });
+  el.addEventListener('click', (e) => { if (e.target.classList.contains('epadd')) addCustomEp(el); });
+  el.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.classList.contains('epcustom')) { e.preventDefault(); addCustomEp(el); } });
+});
+$('epEdit').onclick = () => $('epBox').showModal();
+$('monEpsEdit').onclick = () => $('epBox').showModal();
+$('epDone').onclick = () => $('epBox').close();
+closeOnBackdrop($('epBox'));
+syncTop(); renderPickers();
 
 /* ---------- ping ---------- */
 const pingState = (cls, text) => { $('pingStatus').className = 'status ' + cls; $('pingText').textContent = text; };
+const effMs = (d) => d.icmp.ok ? d.icmp.rttMs.avg : d.tcp.ok ? d.tcp.ms : null;
 $('pingGo').onclick = async () => {
-  const host = currentHost(); $('pingGo').disabled = true; pingState('', 'Pinging ' + host + '…');
+  const hosts = eps.slice(), n = hosts.length; $('pingGo').disabled = true; pingState('', n > 1 ? `Pinging ${n} endpoints…` : 'Pinging ' + hosts[0] + '…');
   try {
-    const d = await api('POST', '/api/ping?host=' + encodeURIComponent(host));
-    setVal('icmpAvg', d.icmp.ok ? pill(d.icmp.rttMs.avg) : '–');
-    setVal('icmpLoss', d.icmp.packetLossPercent ?? '–', '%');
-    setVal('tcpMs', d.tcp.ok ? pill(d.tcp.ms) : `<span class="fail">${esc(d.tcp.error)}</span>`);
-    $('raw').hidden = false; $('raw').textContent = d.icmp.raw;
-    pingPts.push(d.icmp.ok ? d.icmp.rttMs.avg : d.tcp.ok ? d.tcp.ms : null); if (pingPts.length > 60) pingPts.shift(); redraw();
-    pingState(d.reachable ? 'ok' : 'bad', `${d.reachable ? 'Reachable' : 'Unreachable'}: ${d.host}`);
+  const res = await Promise.all(hosts.map((h) => api('POST', '/api/ping?host=' + encodeURIComponent(h)).then((d) => ({ host: h, d }), (e) => ({ host: h, err: e.message }))));
+  const ok = res.filter((r) => r.d), eff = ok.map((r) => effMs(r.d)), reach = ok.filter((r) => r.d.reachable).length, mean = meanOf(eff);
+  const suffix = n > 1 ? ` (avg of ${n})` : '';
+  $('lblIcmp').textContent = 'ICMP avg' + suffix; $('lblLoss').textContent = 'Packet loss' + suffix; $('lblTcp').textContent = 'TCP :443' + suffix;
+  const icmp = meanOf(ok.map((r) => r.d.icmp.ok ? r.d.icmp.rttMs.avg : null)), tcp = meanOf(ok.map((r) => r.d.tcp.ok ? r.d.tcp.ms : null)), loss = meanOf(ok.map((r) => r.d.icmp.packetLossPercent));
+  setVal('icmpAvg', icmp != null ? pill(icmp) : '–'); setVal('icmpLoss', loss != null ? +loss.toFixed(1) : '–', '%');
+  setVal('tcpMs', tcp != null ? pill(tcp) : (ok.length === 1 ? `<span class="fail">${esc(ok[0].d.tcp.error)}</span>` : '–'));
+  $('pingList').hidden = n < 2;
+  if (n > 1) {
+    $('pingTable').tBodies[0].innerHTML = res.map((r) => r.err ? `<tr><td class="mono">${esc(r.host)}</td><td colspan="4" class="fail">${esc(r.err)}</td></tr>`
+      : `<tr><td class="mono">${esc(r.host)}</td><td>${r.d.icmp.ok ? pill(r.d.icmp.rttMs.avg) : '–'}</td><td>${r.d.icmp.packetLossPercent ?? '–'} %</td><td>${r.d.tcp.ok ? pill(r.d.tcp.ms) : `<span class="fail">${esc(r.d.tcp.error)}</span>`}</td><td>${r.d.reachable ? 'Reachable' : '<span class="fail">Unreachable</span>'}</td></tr>`).join('') +
+      `<tr class="avg"><td>Average of ${n}</td><td>${icmp != null ? pill(icmp) : '–'}</td><td>${loss != null ? loss.toFixed(1) : '–'} %</td><td>${tcp != null ? pill(tcp) : '–'}</td><td>${reach}/${n} reachable</td></tr>`;
+  }
+  $('raw').hidden = false; $('raw').textContent = ok.map((r) => (n > 1 ? `### ${r.host}\n` : '') + r.d.icmp.raw).join('\n\n');
+  pingPts.push(mean); if (pingPts.length > 60) pingPts.shift(); redraw();
+  pingState(reach ? 'ok' : 'bad', n > 1 ? `${reach}/${n} endpoints reachable${mean != null ? ', average ' + Math.round(mean) + ' ms' : ''}` : `${reach ? 'Reachable' : 'Unreachable'}: ${hosts[0]}`);
   } catch (e) { pingState('bad', 'Error: ' + e.message); }
   finally { $('pingGo').disabled = false; }
 };
 
-/* HTTPS check (enhanced) */
+/* HTTPS check (enhanced): one row per selected endpoint, plus the average */
 $('httpsGo').onclick = async () => {
-  const host = currentHost(); $('httpsGo').disabled = true; $('httpsBox').hidden = false;
-  const tb = $('httpsTable').tBodies[0]; tb.innerHTML = '<tr><td class="muted">Checking ' + esc(host) + '…</td></tr>';
-  try {
-    const d = await api('POST', '/api/https?host=' + encodeURIComponent(host));
-    if (!d.ok) { tb.innerHTML = `<tr><td class="fail">HTTPS failed: ${esc(d.error || 'unknown error')}</td></tr>`; return; }
-    const row = (k, v) => `<tr><td>${k}</td><td>${v == null ? '–' : pill1(v)}</td></tr>`;
-    tb.innerHTML = row('DNS lookup', d.dnsMs) + row('TCP connect', d.tcpMs) + row(`TLS handshake ${d.tls ? '(' + esc(d.tls) + ')' : ''}`, d.tlsMs) +
-      row('Server wait', d.serverMs) + row('<strong>Time to first byte</strong>', d.ttfbMs) + `<tr><td>HTTP status</td><td class="mono">${esc(d.status)}</td></tr>`;
-  } catch (e) { tb.innerHTML = `<tr><td class="fail">Error: ${esc(e.message)}</td></tr>`; }
-  finally { $('httpsGo').disabled = false; }
+  const hosts = eps.slice(); $('httpsGo').disabled = true; $('httpsBox').hidden = false;
+  const t = $('httpsTable'); t.innerHTML = `<tbody><tr><td class="muted">Checking ${esc(hosts.join(', '))}…</td></tr></tbody>`;
+  const res = await Promise.all(hosts.map((h) => api('POST', '/api/https?host=' + encodeURIComponent(h)).catch((e) => ({ host: h, ok: false, error: e.message }))));
+  const good = res.filter((d) => d.ok), cell = (v) => v == null ? '–' : pill1(v), avg = (k) => meanOf(good.map((d) => d[k]));
+  t.innerHTML = '<thead><tr><th>Endpoint</th><th>DNS</th><th>TCP</th><th>TLS</th><th>Server wait</th><th>First byte</th><th>HTTP</th></tr></thead><tbody>' +
+    res.map((d) => d.ok ? `<tr><td class="mono">${esc(d.host)}</td><td>${cell(d.dnsMs)}</td><td>${cell(d.tcpMs)}</td><td>${cell(d.tlsMs)}${d.tls ? ' <span class="muted">' + esc(d.tls) + '</span>' : ''}</td><td>${cell(d.serverMs)}</td><td>${cell(d.ttfbMs)}</td><td class="mono">${esc(d.status)}</td></tr>`
+      : `<tr><td class="mono">${esc(d.host)}</td><td colspan="6" class="fail">failed: ${esc(d.error || 'unknown error')}</td></tr>`).join('') +
+    (res.length > 1 && good.length ? `<tr class="avg"><td>Average of ${good.length}</td><td>${cell(avg('dnsMs'))}</td><td>${cell(avg('tcpMs'))}</td><td>${cell(avg('tlsMs'))}</td><td>${cell(avg('serverMs'))}</td><td>${cell(avg('ttfbMs'))}</td><td></td></tr>` : '') + '</tbody>';
+  $('httpsGo').disabled = false;
 };
 
 /* ---------- monitor (ping -t) ---------- */
-const COMPARE = { Kiro: 'kiro.dev', Anthropic: 'api.anthropic.com', OpenAI: 'api.openai.com', Cloudflare: '1.1.1.1', Google: '8.8.8.8', 'AWS us-east-1': 'ec2.us-east-1.amazonaws.com' };
-let cmpSaved = []; try { cmpSaved = JSON.parse(lsGet('cmp', '[]')); } catch { cmpSaved = []; }
-$('cmpBox').insertAdjacentHTML('beforeend', Object.entries(COMPARE).map(([n, h]) =>
-  `<label><input type="checkbox" data-h="${esc(h)}" ${cmpSaved.includes(h) ? 'checked' : ''}> ${esc(n)}</label>`).join(''));
-$('cmpBox').onchange = () => lsSet('cmp', JSON.stringify([...$('cmpBox').querySelectorAll('input:checked')].map((i) => i.dataset.h)));
-const lockCmp = (b) => $('cmpBox').querySelectorAll('input').forEach((i) => { i.disabled = b; });
-
 function monStats() {
   const ok = mon.sent - mon.lost, s = Stats.summary(mon.vals);
   setVal('sSent', mon.sent); setVal('sLost', mon.lost);
@@ -234,9 +307,13 @@ function monStats() {
   setVal('sJit', ok > 1 ? fmt(s.jitter, 1) : '–', ok > 1 ? 'ms' : '');
   const ex = Object.entries(mon.extras); $('cmpWrap').hidden = !ex.length;
   if (ex.length) {
-    const row = (h, e) => { const st = Stats.summary(e.vals), last = e.pts[e.pts.length - 1];
-      return `<tr><td class="mono">${esc(h)}</td><td>${e.sent}</td><td>${e.sent ? (e.lost / e.sent * 100).toFixed(1) : 0} %</td><td>${st.n ? pill(st.median) : '–'}</td><td>${st.n ? pill(st.p95) : '–'}</td><td>${last == null ? (e.pts.length ? '<span class="fail">timeout</span>' : '–') : pill(last)}</td></tr>`; };
-    $('cmpTable').tBodies[0].innerHTML = row(mon.host, mon) + ex.map(([h, e]) => row(h, e)).join('');
+    const all = [[mon.host, { pts: mon.points, vals: mon.vals, sent: mon.sent, lost: mon.lost }], ...ex], sts = all.map(([, e]) => Stats.summary(e.vals));
+    const lastOf = (e) => e.pts[e.pts.length - 1];
+    const rows = all.map(([h, e], i) => { const st = sts[i], last = lastOf(e);
+      return `<tr><td class="mono">${esc(h)}</td><td>${e.sent}</td><td>${e.sent ? (e.lost / e.sent * 100).toFixed(1) : 0} %</td><td>${st.n ? pill(st.median) : '–'}</td><td>${st.n ? pill(st.p95) : '–'}</td><td>${last == null ? (e.pts.length ? '<span class="fail">timeout</span>' : '–') : pill(last)}</td></tr>`; });
+    const m = (a) => { const v = meanOf(a); return v == null ? '–' : pill(v); };
+    rows.push(`<tr class="avg"><td>Average of ${all.length}</td><td></td><td>${(meanOf(all.map(([, e]) => e.sent ? e.lost / e.sent * 100 : 0)) ?? 0).toFixed(1)} %</td><td>${m(sts.filter((x) => x.n).map((x) => x.median))}</td><td>${m(sts.filter((x) => x.n).map((x) => x.p95))}</td><td>${m(all.map(([, e]) => lastOf(e)))}</td></tr>`);
+    $('cmpTable').tBodies[0].innerHTML = rows.join('');
   }
 }
 function logLine(html) {
@@ -315,7 +392,7 @@ function stopMon(label, silent) {
   if (mon.sent) logLine(`\nPing statistics for ${esc(mon.host)}:\n    Packets: Sent = ${mon.sent}, Received = ${ok}, Lost = ${mon.lost} (${(mon.lost / mon.sent * 100).toFixed(0)}% loss)` +
     (ok ? `\n    Round trip: Minimum = ${mon.min.toFixed(1)}ms, Maximum = ${mon.max.toFixed(1)}ms, Average = ${(mon.sum / ok).toFixed(1)}ms` : ''));
   $('mGo').textContent = 'Start'; $('mGo').classList.remove('stop');
-  $('mT').disabled = false; $('mN').disabled = $('mT').checked; lockEp(false); lockCmp(false);
+  $('mT').disabled = false; $('mN').disabled = $('mT').checked; lockEp(false);
   $('live').classList.remove('on'); setMon('', label);
   if (mon.sent && !silent) openSave();
 }
@@ -324,9 +401,9 @@ $('mGo').onclick = () => {
   const host = currentHost(); if (!host) { setMon('bad', 'Enter a host first'); return; }
   if (mon.sent) resetMon();
   mon.extras = {};
-  $('cmpBox').querySelectorAll('input:checked').forEach((i) => { if (i.dataset.h !== host && Object.keys(mon.extras).length < 5) mon.extras[i.dataset.h] = { pts:[], times:[], vals:[], sent:0, lost:0 }; });
+  eps.slice(1).forEach((h) => { mon.extras[h] = { pts:[], times:[], vals:[], sent:0, lost:0 }; });
   mon.host = host; mon.startedAt = new Date().toISOString(); mon.running = true; mon.net = null;
-  $('mGo').textContent = 'Stop'; $('mGo').classList.add('stop'); $('mT').disabled = true; $('mN').disabled = true; lockEp(true); lockCmp(true);
+  $('mGo').textContent = 'Stop'; $('mGo').classList.add('stop'); $('mT').disabled = true; $('mN').disabled = true; lockEp(true);
   $('live').classList.add('on'); setMon('', 'Starting…'); $('saveBox').close();
   detectNet(); tick();
 };
@@ -590,7 +667,7 @@ async function loadChangelog() {
 }
 
 /* ---------- welcome ---------- */
-const openWelcome = () => { if (!$('welcome').open) $('welcome').showModal(); };
+const openWelcome = () => { if (!$('welcome').open) $('welcome').showModal(); renderPickers(); };
 $('help').onclick = openWelcome;
 $('wClose').onclick = () => { if ($('wHide').checked) lsSet('welcomed', '2'); $('welcome').close(); };
 closeOnBackdrop($('welcome'));

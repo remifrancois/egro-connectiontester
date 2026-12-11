@@ -1,6 +1,6 @@
 {
   "name": "egro-connectiontester",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "Local web app to test your connection to Kiro, AWS, Anthropic, OpenAI, Cloudflare, Google or any host. Simple ping, or Enhanced mode with continuous monitor, statistics, AWS regions, speed test and history.",
   "private": true,
   "license": "MIT",
