@@ -1,0 +1,28 @@
+# Changelog
+
+## 1.0.0 - 2026-12-11
+- Full-width two-column layout: tests on the left, graphics on the right.
+- Top navigation: Ping, Monitor, Regions, Speed test, History, Features, Changelog.
+- Endpoint selector: Kiro, AWS, Cloudflare, Google, or any custom domain / IPv4.
+- History: save a monitor session with connection type, place, Wi-Fi / network details and free notes. Export as JSON.
+- Regions: latency colours (green under 100 ms, orange up to 250 ms, red above).
+- Monitor: option to show or hide the ping log console.
+- Lightning favicon and logo, welcome pop-up, Features and Changelog pages.
+- Footer with GitHub link and open-source legal notice (MIT).
+- Ergonomics review: skip link, focus rings, ARIA labels and live regions, reduced-motion support, colours always paired with numbers, HTML escaping of user text.
+- Security hardening: Host and Origin checks, strict host validation, size-limited request bodies.
+
+## 0.4.0
+- AWS regions tab with group filter (all, EU, US, Asia Pacific, other).
+- Monitor: `-t` (until stopped) and `-n` count modes, Windows-style statistics summary on stop.
+- Rolling 300-line log and 300-sample chart window so long runs never saturate.
+
+## 0.3.0
+- Continuous ping monitor that flags every timeout (ping out) with a live latency chart.
+- Dark and light theme, hash-based navigation.
+
+## 0.2.0
+- Speed test tab: latency, jitter, download and upload.
+
+## 0.1.0
+- First version: ping to Kiro and AWS from localhost (ICMP and TCP :443), bound to 127.0.0.1.
