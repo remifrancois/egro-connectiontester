@@ -12,20 +12,25 @@ const Stats = require('./public/stats.js');
 
 const HOST = process.env.HOST || '127.0.0.1';
 const PORT = parseInt(process.env.PORT || '3000', 10);
-const DATA_DIR = path.join(__dirname, 'data');
+const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const HISTORY_FILE = path.join(DATA_DIR, 'history.json');
 const SPEED_FILE = path.join(DATA_DIR, 'speed.json');
 const IS_MAC = process.platform === 'darwin';
 const IS_WIN = process.platform === 'win32';
 
 // ---------------------------------------------------------------- helpers
+// Defence in depth for the local UI: no inline script, no framing, no third-party connections, no referrer leaks.
+const SEC_HEADERS = {
+  'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+  'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'DENY', 'Cross-Origin-Resource-Policy': 'same-origin',
+};
 const sendJson = (res, code, body) => {
-  res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+  res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...SEC_HEADERS });
   res.end(JSON.stringify(body));
 };
 const sendFile = (res, file, type) => fs.readFile(file, (e, data) => {
   if (e) return sendJson(res, 404, { error: 'not found' });
-  res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-store' });
+  res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-store', ...SEC_HEADERS });
   res.end(data);
 });
 const run = (cmd, args, timeout = 15000) =>
@@ -243,12 +248,15 @@ const num = (v) => (Number.isFinite(v) ? v : null);
 function readHistory() {
   try { return JSON.parse(fs.readFileSync(HISTORY_FILE, 'utf8')); } catch { return []; }
 }
-function writeHistory(list) {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-  const tmp = HISTORY_FILE + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(list, null, 2));
-  fs.renameSync(tmp, HISTORY_FILE);
+// Data files can hold IP addresses, Wi-Fi names and notes: owner-only permissions (dir 700, files 600).
+function writeJsonPrivate(file, list) {
+  fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
+  try { fs.chmodSync(DATA_DIR, 0o700); } catch { /* not supported on this platform */ }
+  const tmp = file + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(list, null, 2), { mode: 0o600 });
+  fs.renameSync(tmp, file);
 }
+function writeHistory(list) { writeJsonPrivate(HISTORY_FILE, list); }
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const cleanSamples = (v) => (Array.isArray(v) ? v.slice(-3600).map((x) => (Number.isFinite(x) ? Math.round(x * 10) / 10 : null)) : []);
 // keepMeta: used by import, keeps a valid id and savedAt from the file.
@@ -284,12 +292,7 @@ function cleanEntry(b, keepMeta = false) {
 }
 
 function readJson(file) { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return []; } }
-function writeJson(file, list) {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-  const tmp = file + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(list, null, 2));
-  fs.renameSync(tmp, file);
-}
+const writeJson = writeJsonPrivate;
 // Speed test results (local file, newest first, capped).
 function cleanSpeed(b) {
   if (!b || typeof b !== 'object') return null;
@@ -300,7 +303,8 @@ function cleanSpeed(b) {
 function readBody(req, limit = 20000) {
   return new Promise((resolve, reject) => {
     let size = 0; const chunks = [];
-    req.on('data', (c) => { size += c.length; if (size > limit) { reject(new Error('too large')); req.destroy(); } else chunks.push(c); });
+    let over = false;
+    req.on('data', (c) => { if (over) return; size += c.length; if (size > limit) { over = true; chunks.length = 0; const e = new Error('too large'); e.status = 413; reject(e); } else chunks.push(c); });
     req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
     req.on('error', reject);
   });
@@ -315,7 +319,8 @@ const ALLOWED_ORIGINS = new Set([`http://127.0.0.1:${PORT}`, `http://localhost:$
 const STATIC = {
   '/': ['index.html', 'text/html; charset=utf-8'], '/index.html': ['index.html', 'text/html; charset=utf-8'],
   '/app.js': ['app.js', 'text/javascript; charset=utf-8'], '/app.css': ['app.css', 'text/css; charset=utf-8'],
-  '/stats.js': ['stats.js', 'text/javascript; charset=utf-8'], '/favicon.svg': ['favicon.svg', 'image/svg+xml'],
+  '/stats.js': ['stats.js', 'text/javascript; charset=utf-8'], '/share.js': ['share.js', 'text/javascript; charset=utf-8'],
+  '/mode.js': ['mode.js', 'text/javascript; charset=utf-8'], '/favicon.svg': ['favicon.svg', 'image/svg+xml'],
 };
 
 const server = http.createServer(async (req, res) => {
@@ -359,7 +364,7 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/speed/history') {
       if (req.method === 'GET') return sendJson(res, 200, readJson(SPEED_FILE));
       if (req.method === 'POST') {
-        let body; try { body = JSON.parse(await readBody(req)); } catch { return sendJson(res, 400, { error: 'invalid JSON' }); }
+        let body; try { body = JSON.parse(await readBody(req)); } catch (e) { if (e.status === 413) throw e; return sendJson(res, 400, { error: 'invalid JSON' }); }
         const e = cleanSpeed(body); if (!e) return sendJson(res, 400, { error: 'invalid entry' });
         const list = readJson(SPEED_FILE); list.unshift(e); writeJson(SPEED_FILE, list.slice(0, 200));
         return sendJson(res, 201, e);
@@ -387,7 +392,7 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/history' && req.method === 'GET') return sendJson(res, 200, readHistory());
     if (p === '/api/history/import' && req.method === 'POST') {
       let body;
-      try { body = JSON.parse(await readBody(req, 8e6)); } catch { return sendJson(res, 400, { error: 'invalid JSON' }); }
+      try { body = JSON.parse(await readBody(req, 8e6)); } catch (e) { if (e.status === 413) throw e; return sendJson(res, 400, { error: 'invalid JSON' }); }
       if (!Array.isArray(body)) return sendJson(res, 400, { error: 'expected a JSON array of sessions' });
       const list = readHistory(), have = new Set(list.map((e) => e.id));
       let added = 0, skipped = 0;
@@ -402,7 +407,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (p === '/api/history' && req.method === 'POST') {
       let body;
-      try { body = JSON.parse(await readBody(req, 300000)); } catch { return sendJson(res, 400, { error: 'invalid JSON' }); }
+      try { body = JSON.parse(await readBody(req, 300000)); } catch (e) { if (e.status === 413) throw e; return sendJson(res, 400, { error: 'invalid JSON' }); }
       const entry = cleanEntry(body);
       if (!entry) return sendJson(res, 400, { error: 'invalid entry' });
       const list = readHistory(); list.unshift(entry); writeHistory(list.slice(0, 500));
@@ -410,7 +415,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (p.startsWith('/api/history/') && req.method === 'PATCH') {
       const id = p.slice('/api/history/'.length);
-      let body; try { body = JSON.parse(await readBody(req)); } catch { return sendJson(res, 400, { error: 'invalid JSON' }); }
+      let body; try { body = JSON.parse(await readBody(req)); } catch (e) { if (e.status === 413) throw e; return sendJson(res, 400, { error: 'invalid JSON' }); }
       if (!body || typeof body !== 'object') return sendJson(res, 400, { error: 'invalid body' });
       const list = readHistory(), e = list.find((x) => x.id === id);
       if (!e) return sendJson(res, 404, { error: 'not found' });
@@ -429,6 +434,7 @@ const server = http.createServer(async (req, res) => {
 
     sendJson(res, 404, { error: 'not found' });
   } catch (e) {
+    if (e && e.status === 413) return sendJson(res, 413, { error: 'request body too large' });
     sendJson(res, 500, { error: 'internal error' });
   }
 });
@@ -436,4 +442,4 @@ const server = http.createServer(async (req, res) => {
 if (require.main === module) {
   server.listen(PORT, HOST, () => console.log(`Connection Tester listening on http://${HOST}:${PORT}`));
 }
-module.exports = { validHost, cleanEntry, parsePingOutput, cleanSpeed };
+module.exports = { validHost, cleanEntry, parsePingOutput, cleanSpeed, server };
