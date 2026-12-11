@@ -1,10 +1,18 @@
 {
   "name": "egro-connectiontester",
-  "version": "1.0.0",
-  "description": "Local web app to test your connection to Kiro, AWS, Cloudflare, Google or any host: ping, continuous ping (-t), AWS region latency, speed test and history.",
+  "version": "2.0.0",
+  "description": "Local web app to test your connection to Kiro, AWS, Anthropic, OpenAI, Cloudflare, Google or any host. Simple ping, or Enhanced mode with continuous monitor, statistics, AWS regions, speed test and history.",
   "private": true,
   "license": "MIT",
-  "repository": { "type": "git", "url": "https://github.com/remifrancois/egro-connectiontester.git" },
-  "engines": { "node": ">=18" },
-  "scripts": { "start": "node server.js" }
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/remifrancois/egro-connectiontester.git"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test/"
+  }
 }

@@ -2,12 +2,20 @@
 
 A small local web app that tests your internet connection from your own machine to Kiro, AWS, Cloudflare, Google, or any host you choose.
 
+The **Simple / Enhanced** switch in the top bar chooses between a plain ping and the full tool. The choice is remembered.
+
+**Simple**
 - **Ping**: ICMP echo plus a TCP :443 check, with latency colours.
-- **Monitor**: continuous ping like `ping -t` (or `-n` count). Flags every timeout, shows a live chart, keeps a rolling 5-minute backlog.
-- **Regions**: latency to 31 AWS regions, filterable (all, Europe, US, Asia Pacific), green under 100 ms, orange up to 250 ms, red above.
-- **Speed test**: latency, jitter, download and upload.
-- **History**: save a session with connection type (Wi-Fi, wired, mobile, shared), place (office, home, outside, free hotspot, hotel, train, airplane), network details and free notes. Export as JSON.
-- **Endpoint selector**: Kiro, AWS, Cloudflare, Google presets, or a custom domain / IPv4.
+
+**Enhanced** (adds)
+- **HTTPS check**: DNS, TCP, TLS handshake, server wait and time to first byte of a real HTTPS request.
+- **Monitor**: continuous ping like `ping -t` (or `-n` count). Flags every timeout. Median, P95, P99 and jitter. Chart with hover tooltip, 1 min to 1 hour window and a median trend line. Overlay several endpoints (Kiro, Anthropic, OpenAI, Cloudflare, Google, AWS). Optional sound and desktop notification on outage.
+- **Regions**: latency to 31 AWS regions, filterable and sortable, best-region marker, retest failed only.
+- **Speed test**: latency, jitter, DNS lookup, download and upload, with a saved history.
+- **History**: save a session (with raw samples) with connection type, place, network details and notes. Search, filter, edit, per-session chart, compare sessions, averages by connection type and place. Export JSON or CSV, import JSON.
+
+**Both**
+- **Endpoint selector**: Kiro, AWS, OpenAI, Anthropic, Cloudflare, Google presets, or a custom domain / IPv4.
 - Dark / light mode, welcome pop-up, Features and Changelog pages.
 
 Built with **Kiro v3**.
@@ -15,7 +23,7 @@ Built with **Kiro v3**.
 ## Requirements
 
 - Node.js 18 or later (no npm dependencies).
-- macOS is the primary platform (network details use `route`, `networksetup`, `system_profiler`). Linux works for ping, regions and speed test; network details are macOS only. Windows is not supported.
+- macOS is the primary platform (network details use `route`, `networksetup`, `system_profiler`). Linux works for ping, regions and speed test; network details are macOS only. Windows: ping output parsing and flags are implemented but not tested on a real Windows machine; network details are not collected.
 
 ## Run
 
@@ -32,18 +40,29 @@ Open <http://127.0.0.1:3000>.
 | `PORT` | `3000` | Listening port |
 | `HOST` | `127.0.0.1` | Bind address. Keep it on loopback (see Security). |
 
+Tests: `npm test` (Node built-in test runner, no dependencies).
+
+### Docker
+
+```bash
+docker build -t connection-tester .
+docker run --rm --cap-add NET_RAW -p 127.0.0.1:3000:3000 -v ct-data:/app/data connection-tester
+```
+
+Always publish on `127.0.0.1` as shown. The server listens on `0.0.0.0` inside the container so the published port reaches it, and the app has no login. Open <http://127.0.0.1:3000>. The Docker image has no macOS network details.
+
 ## Build stack
 
 - Kiro v3 (AI-assisted development)
 - Node.js, built-in `http`, `net`, `dns`, `child_process`, `fetch` only
-- Plain HTML, CSS and JavaScript front end, canvas chart, no framework, no build step
+- Plain HTML, CSS and JavaScript front end (`index.html`, `app.css`, `app.js`, `stats.js`), canvas chart, no framework, no build step
 
 ## Security
 
-- Listens on `127.0.0.1` only. Do not set `HOST=0.0.0.0`: the app has no login and can run pings and TCP connects on behalf of whoever reaches it.
+- Listens on `127.0.0.1` only. Outside Docker, do not set `HOST=0.0.0.0`: the app has no login and can run pings and TCP connects on behalf of whoever reaches it.
 - Rejects requests whose `Host` header is not `127.0.0.1:PORT` or `localhost:PORT` (DNS rebinding), and cross-site `POST` / `DELETE` (`Origin` check).
 - Hosts are validated (hostname or IPv4 only) and passed to `ping` without a shell.
-- History is stored in `data/history.json` on your machine (it can contain your IP, Wi-Fi details and notes). It is git-ignored. Do not commit it.
+- History is stored in `data/history.json` and speed results in `data/speed.json` on your machine (it can contain your IP, Wi-Fi details and notes). It is git-ignored. Do not commit it.
 
 ## Ergonomics and accessibility review
 
@@ -53,6 +72,7 @@ The UI was reviewed for ergonomics: skip link, keyboard navigation, visible focu
 
 - macOS hides the Wi-Fi name (SSID) from apps, so type it in the History form if you want it saved.
 - The speed test sends and receives data to and from Cloudflare's public speed endpoint (`speed.cloudflare.com`).
+- The HTTPS check and DNS test connect to the host you select. The browser notification and sound alerts stay local.
 - No analytics, no telemetry.
 
 ## Legal

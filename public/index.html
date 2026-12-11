@@ -1,116 +1,14 @@
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="dark" data-mode="enhanced">
 <head>
 <meta charset="utf-8">
 <title>Connection Tester</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="Test your internet connection to Kiro, AWS, Cloudflare, Google or any host from localhost.">
+<meta name="description" content="Test your internet connection to Kiro, AWS, Anthropic, OpenAI, Cloudflare, Google or any host from localhost.">
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
-<style>
-  :root { --bg:#0e1120; --bg2:#141830; --line:#262b47; --text:#e8eaf6; --muted:#9aa0c3;
-          --accent:#7c5cff; --accent2:#22d3ee;
-          --g:#10b981; --o:#f59e0b; --r:#ef4444; --gt:#34d399; --ot:#fbbf24; --rt:#f87171; }
-  [data-theme="light"] { --bg:#f6f7fc; --bg2:#ffffff; --line:#dde1f0; --text:#1b1f3a; --muted:#5d6388;
-          --accent:#5b3fe0; --accent2:#0e7490; --gt:#047857; --ot:#b45309; --rt:#b91c1c; }
-  * { box-sizing:border-box; }
-  html { scroll-behavior:smooth; }
-  body { margin:0; background:var(--bg); color:var(--text); font-family:Inter,system-ui,-apple-system,sans-serif;
-         min-height:100vh; display:flex; flex-direction:column; line-height:1.45; }
-  a { color:var(--accent2); }
-  :focus-visible { outline:2px solid var(--accent2); outline-offset:2px; border-radius:6px; }
-  .skip { position:absolute; left:-999px; top:0; background:var(--accent); color:#fff; padding:.5rem 1rem; z-index:100; }
-  .skip:focus { left:0; }
-
-  /* header: full width */
-  header { position:sticky; top:0; z-index:10; width:100%; background:color-mix(in srgb, var(--bg) 88%, transparent);
-           backdrop-filter:blur(10px); border-bottom:1px solid var(--line); }
-  .bar { display:flex; align-items:center; gap:1rem; padding:.55rem 1.5rem; flex-wrap:wrap; }
-  .brand { display:flex; align-items:center; gap:.55rem; font-weight:700; color:var(--text); text-decoration:none; margin-right:auto; }
-  .brand svg { width:1.9rem; height:1.9rem; }
-  nav { display:flex; gap:.15rem; flex-wrap:wrap; }
-  nav a { color:var(--muted); text-decoration:none; padding:.5rem .85rem; border-radius:8px; font-size:.95rem; }
-  nav a:hover { color:var(--text); background:color-mix(in srgb, var(--accent) 10%, transparent); }
-  nav a[aria-current="page"] { background:var(--accent); color:#fff; }
-  .icon-btn { background:none; border:1px solid var(--line); color:var(--text); width:2.4rem; height:2.4rem; border-radius:8px; cursor:pointer; font-size:1.05rem; }
-  .icon-btn:hover { border-color:var(--accent); }
-  .ep { display:flex; align-items:center; gap:.6rem; padding:.4rem 1.5rem .6rem; flex-wrap:wrap; border-top:1px solid var(--line); font-size:.9rem; color:var(--muted); }
-  .ep select, .ep input { padding:.4rem .6rem; font-size:.9rem; }
-  .live { display:none; align-items:center; gap:.4rem; margin-left:auto; color:var(--gt); }
-  .live.on { display:flex; }
-  .live i { width:.55rem; height:.55rem; border-radius:50%; background:var(--g); animation:pulse 1.2s infinite; }
-  @keyframes pulse { 50% { opacity:.25; } }
-  @media (prefers-reduced-motion: reduce) { .live i { animation:none; } html { scroll-behavior:auto; } }
-
-  /* page: full width, two columns, no boxes */
-  main { flex:1; width:100%; padding:1.5rem; }
-  .page { display:none; } .page.active { display:block; }
-  h1 { font-size:1.45rem; margin:0 0 .15rem; } h2 { font-size:1.1rem; margin:1.4rem 0 .4rem; }
-  .sub { color:var(--muted); margin:0 0 1.2rem; }
-  .split { display:grid; grid-template-columns:1fr 1fr; gap:0; min-height:calc(100vh - 17rem); }
-  .col-test { padding-right:2rem; } .col-viz { padding-left:2rem; border-left:1px solid var(--line); min-width:0; }
-  @media (max-width:960px) { .split { grid-template-columns:1fr; } .col-test { padding-right:0; }
-    .col-viz { padding-left:0; border-left:0; border-top:1px solid var(--line); padding-top:1rem; margin-top:1rem; } }
-
-  .row { display:flex; gap:.7rem; flex-wrap:wrap; align-items:center; margin:.4rem 0; }
-  select, input, textarea { background:var(--bg2); color:var(--text); border:1px solid var(--line); border-radius:8px; padding:.55rem .75rem; font:inherit; }
-  textarea { width:100%; min-height:5rem; resize:vertical; }
-  input[type=number] { width:6rem; } input[type=checkbox] { width:auto; accent-color:var(--accent); }
-  label { color:var(--muted); font-size:.9rem; display:inline-flex; align-items:center; gap:.4rem; }
-  .field { display:flex; flex-direction:column; gap:.25rem; margin:.5rem 0; } .field > span { color:var(--muted); font-size:.8rem; }
-  .btn { background:linear-gradient(135deg,var(--accent),var(--accent2)); color:#fff; border:0; border-radius:8px;
-         padding:.6rem 1.3rem; font:inherit; font-weight:600; cursor:pointer; }
-  .btn.stop { background:var(--r); } .btn.ghost { background:none; color:var(--text); border:1px solid var(--line); }
-  .btn.sm { padding:.3rem .7rem; font-size:.85rem; }
-  .btn:disabled, select:disabled, input:disabled { opacity:.5; cursor:not-allowed; }
-
-  .status { display:flex; align-items:center; gap:.55rem; margin:1rem 0; padding:.55rem 0; border-top:1px solid var(--line); border-bottom:1px solid var(--line); }
-  .dot { width:.7rem; height:.7rem; border-radius:50%; background:var(--muted); flex:none; }
-  .status.ok .dot { background:var(--g); } .status.bad .dot { background:var(--r); }
-  .alert { display:none; margin:.6rem 0; padding:.6rem .8rem; border-left:4px solid var(--r); background:color-mix(in srgb, var(--r) 14%, transparent); }
-  .alert.on { display:block; }
-
-  .stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(110px,1fr)); gap:1rem; margin:1rem 0; }
-  .stat .label { color:var(--muted); font-size:.72rem; text-transform:uppercase; letter-spacing:.06em; }
-  .stat .val { font-size:1.55rem; font-weight:700; margin-top:.1rem; } .unit { font-size:.82rem; color:var(--muted); font-weight:400; }
-
-  /* latency colours: green < 100 ms, orange <= 250 ms, red above. Always paired with the number. */
-  .pill { display:inline-block; padding:.1rem .55rem; border-radius:999px; font-weight:600; font-size:.88rem; font-variant-numeric:tabular-nums; }
-  .pill.g { background:color-mix(in srgb, var(--g) 20%, transparent); color:var(--gt); }
-  .pill.o { background:color-mix(in srgb, var(--o) 22%, transparent); color:var(--ot); }
-  .pill.r { background:color-mix(in srgb, var(--r) 20%, transparent); color:var(--rt); }
-  .legend { display:flex; gap:1rem; color:var(--muted); font-size:.8rem; flex-wrap:wrap; margin:.4rem 0; }
-
-  canvas { width:100%; height:340px; display:block; }
-  .bars { display:flex; flex-direction:column; gap:.35rem; margin-top:.6rem; }
-  .brow { display:grid; grid-template-columns:9.5rem 1fr 5.5rem; gap:.6rem; align-items:center; font-size:.85rem; }
-  .brow .t { height:12px; border-radius:99px; background:color-mix(in srgb, var(--line) 60%, transparent); overflow:hidden; }
-  .brow .t > div { height:100%; border-radius:99px; min-width:3px; } .brow .t .g { background:var(--g); } .brow .t .o { background:var(--o); } .brow .t .r { background:var(--r); } .brow .t .n { background:var(--accent2); }
-  .brow .lbl { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .brow .v { text-align:right; font-variant-numeric:tabular-nums; }
-  .progress { height:6px; background:var(--line); border-radius:99px; overflow:hidden; margin:.8rem 0 .3rem; }
-  .progress > div { height:100%; width:0; background:linear-gradient(90deg,var(--accent),var(--accent2)); transition:width .3s; }
-  .muted { color:var(--muted); } .hint { color:var(--muted); font-size:.85rem; margin-top:.8rem; }
-  pre { background:var(--bg2); border:1px solid var(--line); border-radius:8px; padding:.8rem; overflow:auto; color:var(--muted); font-size:.78rem; max-height:300px; margin:.6rem 0 0; }
-  pre .t { color:var(--rt); font-weight:600; }
-
-  table { width:100%; border-collapse:collapse; font-size:.9rem; margin-top:.8rem; }
-  th { text-align:left; color:var(--muted); font-size:.72rem; text-transform:uppercase; letter-spacing:.06em; }
-  th, td { padding:.45rem .5rem; border-bottom:1px solid var(--line); } .mono { font-family:ui-monospace,Menlo,monospace; } .fail { color:var(--rt); }
-
-  .save { margin-top:1.2rem; padding-top:1rem; border-top:1px solid var(--line); }
-  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:.8rem; } @media (max-width:560px){ .grid2 { grid-template-columns:1fr; } }
-  details.h { border-bottom:1px solid var(--line); padding:.6rem 0; } details.h summary { cursor:pointer; display:flex; gap:.6rem; flex-wrap:wrap; align-items:center; }
-  .chip { padding:.05rem .5rem; border:1px solid var(--line); border-radius:999px; font-size:.78rem; color:var(--muted); }
-  details.h dl { display:grid; grid-template-columns:9rem 1fr; gap:.2rem .8rem; margin:.6rem 0 0; font-size:.88rem; } details.h dt { color:var(--muted); } details.h dd { margin:0; word-break:break-word; }
-
-  .features { display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:1.6rem 2.4rem; margin-top:1rem; }
-  .features h3 { margin:.2rem 0; font-size:1rem; } .features p { margin:0; color:var(--muted); font-size:.92rem; } .features .ic { font-size:1.4rem; }
-  .cl h2 { border-bottom:1px solid var(--line); padding-bottom:.3rem; } .cl ul { margin:.3rem 0 .8rem 1.1rem; padding:0; }
-
-  footer { border-top:1px solid var(--line); padding:1rem 1.5rem; color:var(--muted); font-size:.82rem; display:flex; flex-direction:column; gap:.35rem; }
-  footer .legal { font-size:.76rem; max-width:110ch; }
-  dialog { background:var(--bg2); color:var(--text); border:1px solid var(--line); border-radius:14px; max-width:540px; width:calc(100% - 2rem); padding:1.6rem; }
-  dialog::backdrop { background:rgba(5,7,20,.65); } dialog h2 { margin-top:0; } dialog ul { padding-left:1.2rem; color:var(--muted); }
-</style>
+<link rel="stylesheet" href="/app.css">
+<script>/* apply the saved mode before first paint to avoid a flash */
+try { document.documentElement.dataset.mode = localStorage.getItem('mode') === 'simple' ? 'simple' : 'enhanced'; } catch (e) {}</script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -124,13 +22,17 @@
     </a>
     <nav aria-label="Main">
       <a href="#/ping" data-route="ping">Ping</a>
-      <a href="#/monitor" data-route="monitor">Monitor</a>
-      <a href="#/regions" data-route="regions">Regions</a>
-      <a href="#/speed" data-route="speed">Speed test</a>
-      <a href="#/history" data-route="history">History</a>
+      <a href="#/monitor" data-route="monitor" class="enh">Monitor</a>
+      <a href="#/regions" data-route="regions" class="enh">Regions</a>
+      <a href="#/speed" data-route="speed" class="enh">Speed test</a>
+      <a href="#/history" data-route="history" class="enh">History</a>
       <a href="#/features" data-route="features">Features</a>
       <a href="#/changelog" data-route="changelog">Changelog</a>
     </nav>
+    <div class="seg" role="group" aria-label="Mode: simple ping or enhanced features">
+      <button type="button" id="modeSimple" aria-pressed="false" title="Just a simple ping">Simple</button>
+      <button type="button" id="modeEnh" aria-pressed="true" title="Monitor, regions, speed test, history and more">Enhanced</button>
+    </div>
     <button class="icon-btn" id="help" title="Welcome / help" aria-label="Open welcome and help">?</button>
     <button class="icon-btn" id="theme" title="Toggle dark/light mode" aria-label="Toggle dark or light mode">☾</button>
   </div>
@@ -150,12 +52,17 @@
   <section id="ping" class="page" aria-labelledby="h-ping"><div class="split">
     <div class="col-test">
       <h1 id="h-ping">Ping</h1><p class="sub">One-shot test from localhost to the selected endpoint (ICMP + TCP :443).</p>
-      <div class="row"><button class="btn" id="pingGo">Ping</button></div>
+      <div class="row"><button class="btn" id="pingGo">Ping</button><button class="btn ghost enh" id="httpsGo" title="DNS, TCP, TLS and time to first byte over HTTPS">HTTPS check</button></div>
       <div class="status" id="pingStatus" role="status"><span class="dot"></span><span id="pingText">Ready</span></div>
       <div class="stats">
         <div class="stat"><div class="label">ICMP avg</div><div class="val" id="icmpAvg">–</div></div>
         <div class="stat"><div class="label">Packet loss</div><div class="val" id="icmpLoss">–</div></div>
         <div class="stat"><div class="label">TCP :443</div><div class="val" id="tcpMs">–</div></div>
+      </div>
+      <div class="enh" id="httpsBox" hidden>
+        <h2>HTTPS check</h2>
+        <table id="httpsTable"><tbody></tbody></table>
+        <p class="hint">Measures a real HTTPS request (HEAD /), which shows API-level health better than ICMP or a bare TCP connect. Any HTTP status counts as reachable.</p>
       </div>
       <pre id="raw" hidden></pre>
       <p class="hint">ICMP may be filtered by some endpoints (AWS for example). The TCP :443 check confirms reachability in that case.</p>
@@ -168,7 +75,7 @@
   </div></section>
 
   <!-- MONITOR -->
-  <section id="monitor" class="page" aria-labelledby="h-mon"><div class="split">
+  <section id="monitor" class="page enh" aria-labelledby="h-mon"><div class="split">
     <div class="col-test">
       <h1 id="h-mon">Continuous ping</h1><p class="sub">Like <code>ping -t</code>: keeps pinging and flags every timeout (ping out). Stop it to save the session to History.</p>
       <div class="row">
@@ -180,21 +87,30 @@
         <label><input type="checkbox" id="mT" checked> -t (until stopped)</label>
         <label>-n count <input type="number" id="mN" value="10" min="1" max="100000" disabled></label>
         <label><input type="checkbox" id="mLogOn" checked> Show log</label>
+        <label><input type="checkbox" id="mAlertOn"> Alert on outage (sound + notification)</label>
       </div>
+      <fieldset class="cmp" id="cmpBox"><legend>Also monitor (overlay on the chart)</legend></fieldset>
       <div class="status" id="mStatus" role="status" aria-live="polite"><span class="dot"></span><span id="mText">Idle</span></div>
       <div class="alert" id="mAlert" role="alert"></div>
-      <div class="stats">
+      <div class="stats dense">
         <div class="stat"><div class="label">Sent</div><div class="val" id="sSent">0</div></div>
         <div class="stat"><div class="label">Timeouts</div><div class="val" id="sLost">0</div></div>
         <div class="stat"><div class="label">Loss</div><div class="val" id="sLoss">0<span class="unit"> %</span></div></div>
         <div class="stat"><div class="label">Min</div><div class="val" id="sMin">–</div></div>
+        <div class="stat"><div class="label">Median</div><div class="val" id="sMed">–</div></div>
         <div class="stat"><div class="label">Avg</div><div class="val" id="sAvg">–</div></div>
+        <div class="stat"><div class="label">P95</div><div class="val" id="sP95">–</div></div>
+        <div class="stat"><div class="label">P99</div><div class="val" id="sP99">–</div></div>
         <div class="stat"><div class="label">Max</div><div class="val" id="sMax">–</div></div>
+        <div class="stat"><div class="label">Jitter</div><div class="val" id="sJit">–</div></div>
+      </div>
+      <div id="cmpWrap" hidden>
+        <table id="cmpTable"><thead><tr><th>Endpoint</th><th>Sent</th><th>Loss</th><th>Median</th><th>P95</th><th>Last</th></tr></thead><tbody></tbody></table>
       </div>
       <pre id="mLog" aria-label="Ping log">Press Start.</pre>
 
-      <form class="save" id="saveBox" hidden>
-        <h2 style="margin-top:0">Save to history</h2>
+      <dialog id="saveBox" aria-labelledby="saveTitle"><form class="save" id="saveForm" method="dialog">
+        <h2 style="margin-top:0" id="saveTitle">Save to history</h2>
         <div class="grid2">
           <label class="field"><span>Connection type</span>
             <select id="fType"><option value="wifi">Wi-Fi</option><option value="wired">Wired (Ethernet)</option>
@@ -208,27 +124,38 @@
         <div class="muted" id="netInfo" style="font-size:.85rem">Network details: not detected yet.</div>
         <label class="field"><span>Free notes</span><textarea id="fNotes" maxlength="2000" placeholder="Anything useful: weather, crowd, router, VPN on/off…"></textarea></label>
         <div class="row"><button class="btn" type="submit">Save</button><button class="btn ghost" type="button" id="fDetect">Detect network</button><button class="btn ghost" type="button" id="fDiscard">Discard</button><span id="fMsg" class="muted" role="status"></span></div>
-      </form>
+      </form></dialog>
     </div>
     <div class="col-viz">
       <h2 style="margin-top:0">Latency over time</h2>
-      <div class="legend"><span>● &lt; 100 ms good</span><span>● ≤ 250 ms fair</span><span>● &gt; 250 ms poor</span><span>▮ timeout</span></div>
-      <canvas id="chart" aria-label="Live latency chart" role="img"></canvas>
-      <p class="hint">Rolling window of the last 300 samples (about 5 minutes at 1 ping per second).</p>
+      <div class="legend">
+        <span>● &lt; 100 ms good</span><span>● ≤ 250 ms fair</span><span>● &gt; 250 ms poor</span><span>▮ timeout</span>
+      </div>
+      <div class="legend">
+        <label>Window <select id="cWin" aria-label="Chart window"><option value="60">1 min</option><option value="300">5 min</option><option value="900">15 min</option><option value="3600">1 hour</option></select></label>
+        <label><input type="checkbox" id="medTrend"> <span class="med">- - Median trend</span></label>
+        <label>over <select id="cK" aria-label="Median window in samples"><option value="5">5</option><option value="15">15</option><option value="30">30</option><option value="60">60</option></select> samples</label>
+      </div>
+      <div class="legend" id="chartLegend" hidden></div>
+      <canvas id="chart" class="hov" aria-label="Live latency chart" role="img"></canvas>
+      <p class="chartsum" id="chartSum">No data yet.</p>
+      <p class="hint">Window is in samples at the chosen interval (1 sample per second by default). Hover the chart to read a value. The last hour is kept in memory.</p>
     </div>
   </div></section>
 
   <!-- REGIONS -->
-  <section id="regions" class="page" aria-labelledby="h-reg"><div class="split">
+  <section id="regions" class="page enh" aria-labelledby="h-reg"><div class="split">
     <div class="col-test">
       <h1 id="h-reg">AWS regions</h1><p class="sub">Latency from this machine to each AWS region (TCP connect to the regional endpoint, best of 3). Independent of the endpoint selector.</p>
       <div class="row">
         <select id="rGroup" aria-label="Region group"><option value="all">All regions</option><option value="eu">Europe (eu-*)</option><option value="us">US (us-*)</option><option value="ap">Asia Pacific (ap-*)</option><option value="other">Other (Americas, Africa, Middle East)</option></select>
+        <select id="rSort" aria-label="Sort regions"><option value="latency">Sort: latency</option><option value="name">Sort: name</option></select>
         <button class="btn" id="rGo">Test regions</button>
+        <button class="btn ghost" id="rRetry" disabled>Retest failed</button>
       </div>
       <div class="progress"><div id="rBar"></div></div><div class="muted" id="rPhase" role="status">Ready</div>
       <div class="stats">
-        <div class="stat"><div class="label">Closest</div><div class="val" id="rBest" style="font-size:1.1rem">–</div></div>
+        <div class="stat"><div class="label">Best region</div><div class="val best" id="rBest" style="font-size:1.1rem">–</div></div>
         <div class="stat"><div class="label">Tested</div><div class="val" id="rCount">0</div></div>
         <div class="stat"><div class="label">Unreachable</div><div class="val" id="rFail">0</div></div>
       </div>
@@ -243,9 +170,9 @@
   </div></section>
 
   <!-- SPEED -->
-  <section id="speed" class="page" aria-labelledby="h-speed"><div class="split">
+  <section id="speed" class="page enh" aria-labelledby="h-speed"><div class="split">
     <div class="col-test">
-      <h1 id="h-speed">Speed test</h1><p class="sub">Download / upload throughput from this machine (measured against Cloudflare's public speed endpoint).</p>
+      <h1 id="h-speed">Speed test</h1><p class="sub">Download / upload throughput from this machine (measured against Cloudflare's public speed endpoint), plus DNS lookup time.</p>
       <div class="row"><button class="btn" id="speedGo">Start speed test</button></div>
       <div class="progress"><div id="bar"></div></div><div class="muted" id="phase" role="status">Ready</div>
       <div class="stats">
@@ -253,33 +180,78 @@
         <div class="stat"><div class="label">Upload</div><div class="val" id="ul">–<span class="unit"> Mbps</span></div></div>
         <div class="stat"><div class="label">Latency</div><div class="val" id="lat">–<span class="unit"> ms</span></div></div>
         <div class="stat"><div class="label">Jitter</div><div class="val" id="jit">–<span class="unit"> ms</span></div></div>
+        <div class="stat"><div class="label">DNS lookup</div><div class="val" id="dnsv">–<span class="unit"> ms</span></div></div>
       </div>
+      <p class="hint">DNS lookup is measured against your configured resolver for <code>speed.cloudflare.com</code> (not the OS cache). A slow DNS often feels like a slow connection.</p>
     </div>
-    <div class="col-viz"><h2 style="margin-top:0">Transfers</h2><div class="bars" id="speedBars"><span class="muted">Results appear here.</span></div></div>
+    <div class="col-viz">
+      <h2 style="margin-top:0">Transfers</h2><div class="bars" id="speedBars"><span class="muted">Results appear here.</span></div>
+      <h2>Speed history</h2>
+      <div class="row"><button class="btn ghost sm" id="sClear">Clear speed history</button></div>
+      <table id="sTable"><thead><tr><th>When</th><th>↓ Mbps</th><th>↑ Mbps</th><th>Latency</th><th>Jitter</th><th>DNS</th></tr></thead><tbody></tbody></table>
+    </div>
   </div></section>
 
   <!-- HISTORY -->
-  <section id="history" class="page" aria-labelledby="h-hist"><div class="split">
+  <section id="history" class="page enh" aria-labelledby="h-hist"><div class="split">
     <div class="col-test">
       <h1 id="h-hist">History</h1><p class="sub">Sessions saved when you stop a monitor run. Stored locally in <code>data/history.json</code>.</p>
-      <div class="row"><button class="btn ghost sm" id="hExport">Export JSON</button><span class="muted" id="hCount"></span></div>
+      <div class="tools">
+        <input type="search" id="hQ" placeholder="Search target, notes, Wi-Fi…" aria-label="Search history">
+        <select id="hType" aria-label="Filter by connection type"><option value="">All connections</option><option value="wifi">Wi-Fi</option><option value="wired">Wired</option><option value="mobile">Mobile</option><option value="shared">Shared</option><option value="other">Other</option></select>
+        <select id="hPlace" aria-label="Filter by place"><option value="">All places</option><option value="office">Office</option><option value="home">Home</option><option value="outside">Outside</option><option value="free-hotspot">Free hotspot</option><option value="hotel">Hotel</option><option value="train">Train</option><option value="airplane">Airplane</option><option value="other">Other</option></select>
+      </div>
+      <div class="tools">
+        <button class="btn ghost sm" id="hExport">Export JSON</button>
+        <button class="btn ghost sm" id="hCsv">Export CSV</button>
+        <button class="btn ghost sm" id="hImport">Import JSON</button>
+        <input type="file" id="hFile" accept="application/json,.json" hidden>
+        <span class="muted" id="hCount"></span><span class="muted" id="hMsg" role="status"></span>
+      </div>
       <div id="hList"></div>
     </div>
-    <div class="col-viz"><h2 style="margin-top:0">Average latency per session</h2>
+    <div class="col-viz">
+      <h2 style="margin-top:0">Compare sessions</h2>
+      <p class="hint" style="margin-top:0">Tick "Compare" inside up to 4 sessions. Their samples are overlaid from the start of each run.</p>
+      <div class="legend" id="hCmpLegend"></div>
+      <canvas id="hCmp" class="hov" aria-label="Overlay of selected sessions" role="img"></canvas>
+      <h2>By connection type</h2><div class="bars" id="hByType"></div>
+      <h2>By place</h2><div class="bars" id="hByPlace"></div>
+      <h2>Average latency per session</h2>
       <div class="legend"><span><span class="pill g">&lt; 100 ms</span></span><span><span class="pill o">≤ 250 ms</span></span><span><span class="pill r">&gt; 250 ms</span></span></div>
-      <div class="bars" id="hBars"></div></div>
-  </div></section>
+      <div class="bars" id="hBars"></div>
+    </div>
+  </div>
+
+  <dialog id="editBox" aria-labelledby="editTitle"><form class="save" id="editForm" method="dialog">
+    <h2 style="margin-top:0" id="editTitle">Edit session</h2>
+    <div class="grid2">
+      <label class="field"><span>Connection type</span>
+        <select id="eType"><option value="wifi">Wi-Fi</option><option value="wired">Wired (Ethernet)</option><option value="mobile">Mobile (4G/5G)</option><option value="shared">Shared (hotspot / tethering)</option><option value="other">Other</option></select></label>
+      <label class="field"><span>Where were you?</span>
+        <select id="ePlace"><option value="office">Office</option><option value="home">Home</option><option value="outside">Outside</option><option value="free-hotspot">Free hotspot</option><option value="hotel">Hotel</option><option value="train">Train</option><option value="airplane">Airplane</option><option value="other">Other</option></select></label>
+    </div>
+    <label class="field"><span>Wi-Fi name (SSID)</span><input id="eSsid" maxlength="64" autocomplete="off"></label>
+    <label class="field"><span>Free notes</span><textarea id="eNotes" maxlength="2000"></textarea></label>
+    <div class="row"><button class="btn" type="submit">Save changes</button><button class="btn ghost" type="button" id="eCancel">Cancel</button><span id="eMsg" class="muted" role="status"></span></div>
+  </form></dialog>
+  </section>
 
   <!-- FEATURES -->
   <section id="features" class="page" aria-labelledby="h-feat">
     <h1 id="h-feat">Features</h1><p class="sub">Everything runs on your machine. Nothing is sent anywhere except the tests you start.</p>
     <div class="features">
+      <div><div class="ic">🔀</div><h3>Simple / Enhanced mode</h3><p>The switch in the top bar. Simple is a plain ping. Enhanced adds the monitor, regions, speed test, history and the HTTPS check. Your choice is remembered.</p></div>
       <div><div class="ic">📡</div><h3>Ping</h3><p>ICMP echo plus a TCP :443 check, so endpoints that filter ICMP still show as reachable.</p></div>
-      <div><div class="ic">♾️</div><h3>Continuous ping (-t)</h3><p>Runs until you stop it, or for a fixed count (-n). Every timeout is flagged, with outage duration when the link comes back.</p></div>
-      <div><div class="ic">🌍</div><h3>AWS regions</h3><p>Latency to 31 regions, filterable (all, Europe, US, Asia Pacific), colour-coded green / orange / red.</p></div>
-      <div><div class="ic">🚀</div><h3>Speed test</h3><p>Latency, jitter, download and upload with progressively larger transfers.</p></div>
-      <div><div class="ic">🎯</div><h3>Endpoint selector</h3><p>Kiro, AWS, Cloudflare, Google presets, or any domain / IPv4 of your own.</p></div>
-      <div><div class="ic">🗂️</div><h3>History</h3><p>Save a session with connection type (Wi-Fi, wired, mobile, shared), place (office, train, airplane…), network details and free notes. Export as JSON.</p></div>
+      <div><div class="ic">🔐</div><h3>HTTPS check <small>(enhanced)</small></h3><p>A real HTTPS request with DNS, TCP, TLS and time to first byte, to see API-level health of Anthropic, OpenAI, Kiro or any host.</p></div>
+      <div><div class="ic">♾️</div><h3>Continuous ping (-t) <small>(enhanced)</small></h3><p>Runs until you stop it, or for a fixed count (-n). Every timeout is flagged, with outage duration when the link comes back.</p></div>
+      <div><div class="ic">📈</div><h3>Rich statistics and chart <small>(enhanced)</small></h3><p>Median, P95, P99 and jitter. Hover tooltip, 1 min to 1 hour window, adjustable median trend line, and a text summary for screen readers.</p></div>
+      <div><div class="ic">🧭</div><h3>Multi-target monitor <small>(enhanced)</small></h3><p>Ping several endpoints at once (Kiro, Anthropic, OpenAI, Cloudflare, Google, AWS) and overlay them to tell a local problem from a provider problem.</p></div>
+      <div><div class="ic">🔔</div><h3>Outage alerts <small>(enhanced)</small></h3><p>Optional sound and desktop notification when the connection drops and when it comes back.</p></div>
+      <div><div class="ic">🌍</div><h3>AWS regions <small>(enhanced)</small></h3><p>Latency to 31 regions, filterable and sortable, with a best-region marker and a button that retests only the failures.</p></div>
+      <div><div class="ic">🚀</div><h3>Speed test <small>(enhanced)</small></h3><p>Latency, jitter, DNS lookup time, download and upload, with a saved history of results.</p></div>
+      <div><div class="ic">🗂️</div><h3>History <small>(enhanced)</small></h3><p>Search and filter sessions, edit them, replay each one on a chart, compare sessions and see averages by connection type and place. Export JSON or CSV, import JSON.</p></div>
+      <div><div class="ic">🎯</div><h3>Endpoint selector</h3><p>Kiro, AWS, OpenAI, Anthropic, Cloudflare, Google presets, or any domain / IPv4 of your own.</p></div>
       <div><div class="ic">📶</div><h3>Network details</h3><p>Detects interface, IP, gateway and, on Wi-Fi, channel, band, signal and rate (macOS).</p></div>
       <div><div class="ic">🌗</div><h3>Dark / light mode</h3><p>Follows your system setting on first load, then remembers your choice.</p></div>
       <div><div class="ic">⌨️</div><h3>Accessible by design</h3><p>Keyboard navigation, visible focus, screen-reader labels, colours always paired with numbers, reduced-motion support.</p></div>
@@ -296,358 +268,23 @@
 
 <footer>
   <div>⚡ <strong>Connection Tester</strong> v<span id="ver"></span> · Built with Kiro v3 · Released under the <a href="https://opensource.org/licenses/MIT" target="_blank" rel="noopener noreferrer">MIT License</a> · <span id="repo"></span></div>
-  <div class="legal">Provided "as is", without warranty of any kind. Use only against hosts you are allowed to test. AWS, Kiro, Cloudflare and Google are trademarks of their respective owners; this project is independent and is not affiliated with, endorsed by, or sponsored by them. The speed test uses Cloudflare's public speed endpoint, subject to Cloudflare's terms. Data stays on your machine.</div>
+  <div class="legal">Provided "as is", without warranty of any kind. Use only against hosts you are allowed to test. AWS, Kiro, Anthropic, OpenAI, Cloudflare and Google are trademarks of their respective owners; this project is independent and is not affiliated with, endorsed by, or sponsored by them. The speed test uses Cloudflare's public speed endpoint, subject to Cloudflare's terms. Data stays on your machine.</div>
 </footer>
 
 <dialog id="welcome" aria-labelledby="w-title">
   <h2 id="w-title">⚡ Welcome to Connection Tester</h2>
-  <p class="muted">Check your connection from this machine to Kiro, AWS or any host.</p>
+  <p class="muted">Check your connection from this machine to Kiro, AWS, Anthropic, OpenAI or any host.</p>
   <ul>
-    <li>Pick an <strong>endpoint</strong> at the top (Kiro, AWS, Cloudflare, Google or your own).</li>
-    <li><strong>Ping</strong> for a quick check, <strong>Monitor</strong> for a continuous <code>ping -t</code> that catches drops.</li>
-    <li><strong>Regions</strong> ranks AWS regions by latency, <strong>Speed test</strong> measures download / upload.</li>
+    <li>Pick an <strong>endpoint</strong> at the top (Kiro, AWS, OpenAI, Anthropic, Cloudflare, Google or your own).</li>
+    <li><strong>Simple</strong> mode is just a ping. Switch to <strong>Enhanced</strong> (top bar) for more.</li>
+    <li>Enhanced: <strong>Monitor</strong> is a continuous <code>ping -t</code> with statistics and a chart, <strong>Regions</strong> ranks AWS regions, <strong>Speed test</strong> measures download / upload / DNS.</li>
     <li>Stop a monitor run to <strong>save it to History</strong> with where you were and how you were connected.</li>
   </ul>
   <div class="row"><label><input type="checkbox" id="wHide"> Don't show this again</label>
     <button class="btn" id="wClose" style="margin-left:auto">Get started</button></div>
 </dialog>
 
-<script>
-const VERSION = '1.0.0';
-const REPO_URL = 'https://github.com/remifrancois/egro-connectiontester';
-
-const $ = (id) => document.getElementById(id);
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
-const setVal = (id, v, unit) => { $(id).innerHTML = unit ? `${v}<span class="unit"> ${unit}</span>` : v; };
-const api = async (method, url, body) => {
-  const r = await fetch(url, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
-  const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(d.error || 'request failed');
-  return d;
-};
-const band = (ms) => ms < 100 ? 'g' : ms <= 250 ? 'o' : 'r';
-const pill = (ms) => `<span class="pill ${band(ms)}">${Math.round(ms)} ms</span>`;
-const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
-const lsGet = (k, d) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } };
-const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
-
-$('ver').textContent = VERSION;
-$('repo').innerHTML = REPO_URL
-  ? `<a href="${esc(REPO_URL)}" target="_blank" rel="noopener noreferrer">GitHub</a>`
-  : 'GitHub repository: URL to be added';
-
-/* ---------- state declared first (used by theme/route before the monitor section) ---------- */
-const MAX_POINTS = 300;   // rolling window: 60 x 5
-const MAX_LOG = 300;      // rolling backlog: 60 x 5 lines
-const mon = { running:false, timer:null, seq:0, sent:0, lost:0, sum:0, min:Infinity, max:0, points:[],
-              consecLost:0, outageStart:null, host:'', startedAt:null, net:null };
-let logLines = [];
-const pingPts = [];
-
-/* ---------- chart ---------- */
-function drawSeries(c, pts, windowN) {
-  if (!c.offsetParent) return;
-  const dpr = devicePixelRatio || 1, W = c.clientWidth, H = c.clientHeight;
-  if (c.width !== Math.round(W * dpr) || c.height !== Math.round(H * dpr)) { c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); }
-  const ctx = c.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
-  const L = 42, R = 8, T = 8, B = 8;
-  const vals = pts.filter((v) => v !== null);
-  const top = Math.max(300, ...vals) * 1.05;
-  const y = (v) => T + (H - T - B) * (1 - Math.min(v, top) / top);
-  const x = (i) => L + (W - L - R) * (windowN <= 1 ? 0 : i / (windowN - 1));
-  const bands = [[0, 100, '--g'], [100, 250, '--o'], [250, top, '--r']];
-  for (const [a, b, col] of bands) { ctx.globalAlpha = .09; ctx.fillStyle = css(col); ctx.fillRect(L, y(b), W - L - R, y(a) - y(b)); }
-  ctx.globalAlpha = 1; ctx.font = '11px sans-serif'; ctx.fillStyle = css('--muted'); ctx.strokeStyle = css('--line'); ctx.lineWidth = 1;
-  for (const g of [0, 100, 250, Math.round(top)]) { ctx.beginPath(); ctx.moveTo(L, y(g)); ctx.lineTo(W - R, y(g)); ctx.stroke(); ctx.fillText(g + '', 4, y(g) + (g === 0 ? -2 : 4)); }
-  if (!pts.length) return;
-  ctx.strokeStyle = css('--accent2'); ctx.lineWidth = 2; ctx.beginPath(); let pen = false;
-  pts.forEach((v, i) => { if (v === null) { pen = false; return; } pen ? ctx.lineTo(x(i), y(v)) : ctx.moveTo(x(i), y(v)); pen = true; });
-  ctx.stroke();
-  pts.forEach((v, i) => {
-    if (v === null) { ctx.fillStyle = css('--r'); ctx.globalAlpha = .55; ctx.fillRect(x(i) - 2, T, 4, H - T - B); ctx.globalAlpha = 1; return; }
-    ctx.fillStyle = css('--' + band(v)); ctx.beginPath(); ctx.arc(x(i), y(v), pts.length > 120 ? 1.6 : 3, 0, 7); ctx.fill();
-  });
-}
-const redraw = () => { drawSeries($('chart'), mon.points, MAX_POINTS); drawSeries($('pingChart'), pingPts, 60); };
-
-/* ---------- theme ---------- */
-function applyTheme(t) { document.documentElement.dataset.theme = t; $('theme').textContent = t === 'dark' ? '☾' : '☀'; lsSet('theme', t); redraw(); }
-$('theme').onclick = () => applyTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
-applyTheme(lsGet('theme', matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'));
-addEventListener('resize', redraw);
-
-/* ---------- navigation ---------- */
-const routes = ['ping', 'monitor', 'regions', 'speed', 'history', 'features', 'changelog'];
-function route() {
-  const r = location.hash.replace('#/', ''); const cur = routes.includes(r) ? r : 'ping';
-  routes.forEach((x) => $(x).classList.toggle('active', x === cur));
-  document.querySelectorAll('nav a').forEach((a) => a.dataset.route === cur ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
-  if (cur === 'history') loadHistory(); if (cur === 'changelog') loadChangelog();
-  redraw();
-}
-addEventListener('hashchange', route);
-
-/* ---------- endpoint selector ---------- */
-const PRESETS = {
-  Kiro: ['kiro.dev', 'q.us-east-1.amazonaws.com'],
-  AWS: ['aws.amazon.com', 'ec2.us-east-1.amazonaws.com', 'ec2.eu-west-1.amazonaws.com', 'ec2.eu-west-3.amazonaws.com', 'ec2.eu-central-1.amazonaws.com'],
-  Cloudflare: ['1.1.1.1', 'cloudflare.com'],
-  Google: ['8.8.8.8', 'google.com', 'dns.google'],
-  Custom: [],
-};
-$('prov').innerHTML = Object.keys(PRESETS).map((p) => `<option>${p}</option>`).join('');
-$('prov').value = PRESETS[lsGet('prov', 'Kiro')] ? lsGet('prov', 'Kiro') : 'Kiro';
-$('custom').value = lsGet('custom', '');
-function fillHosts() {
-  const p = $('prov').value, custom = p === 'Custom';
-  $('hostSel').hidden = custom; $('custom').hidden = !custom;
-  $('hostSel').innerHTML = PRESETS[p].map((h) => `<option>${h}</option>`).join('');
-  const saved = lsGet('host', ''); if (PRESETS[p].includes(saved)) $('hostSel').value = saved;
-  showEp();
-}
-const currentHost = () => $('prov').value === 'Custom' ? $('custom').value.trim() : $('hostSel').value;
-const showEp = () => { $('epNow').textContent = '→ ' + (currentHost() || '(enter a host)'); };
-$('prov').onchange = () => { lsSet('prov', $('prov').value); fillHosts(); };
-$('hostSel').onchange = () => { lsSet('host', $('hostSel').value); showEp(); };
-$('custom').oninput = () => { lsSet('custom', $('custom').value); showEp(); };
-const lockEp = (b) => ['prov', 'hostSel', 'custom'].forEach((i) => { $(i).disabled = b; });
-fillHosts();
-
-/* ---------- ping ---------- */
-const pingState = (cls, text) => { $('pingStatus').className = 'status ' + cls; $('pingText').textContent = text; };
-$('pingGo').onclick = async () => {
-  const host = currentHost(); $('pingGo').disabled = true; pingState('', 'Pinging ' + host + '…');
-  try {
-    const d = await api('POST', '/api/ping?host=' + encodeURIComponent(host));
-    setVal('icmpAvg', d.icmp.ok ? pill(d.icmp.rttMs.avg) : '–');
-    setVal('icmpLoss', d.icmp.packetLossPercent ?? '–', '%');
-    setVal('tcpMs', d.tcp.ok ? pill(d.tcp.ms) : `<span class="fail">${esc(d.tcp.error)}</span>`);
-    $('raw').hidden = false; $('raw').textContent = d.icmp.raw;
-    pingPts.push(d.icmp.ok ? d.icmp.rttMs.avg : d.tcp.ok ? d.tcp.ms : null); if (pingPts.length > 60) pingPts.shift(); redraw();
-    pingState(d.reachable ? 'ok' : 'bad', `${d.reachable ? 'Reachable' : 'Unreachable'}: ${d.host}`);
-  } catch (e) { pingState('bad', 'Error: ' + e.message); }
-  finally { $('pingGo').disabled = false; }
-};
-
-/* ---------- monitor (ping -t) ---------- */
-function monStats() {
-  const ok = mon.sent - mon.lost;
-  setVal('sSent', mon.sent); setVal('sLost', mon.lost);
-  setVal('sLoss', mon.sent ? (mon.lost / mon.sent * 100).toFixed(1) : 0, '%');
-  setVal('sMin', ok ? pill(mon.min) : '–'); setVal('sAvg', ok ? pill(mon.sum / ok) : '–'); setVal('sMax', ok ? pill(mon.max) : '–');
-}
-function logLine(html) {
-  logLines.push(html); if (logLines.length > MAX_LOG) logLines.shift();
-  const el = $('mLog'); el.innerHTML = logLines.join('\n'); el.scrollTop = el.scrollHeight;
-}
-const setMon = (cls, text) => { $('mStatus').className = 'status ' + cls; $('mText').textContent = text; };
-$('mLogOn').checked = lsGet('logOn', '1') === '1'; $('mLog').hidden = !$('mLogOn').checked;
-$('mLogOn').onchange = () => { $('mLog').hidden = !$('mLogOn').checked; lsSet('logOn', $('mLogOn').checked ? '1' : '0'); };
-$('mT').onchange = () => { $('mN').disabled = $('mT').checked; };
-
-async function tick() {
-  if (!mon.running) return;
-  const t0 = Date.now(); let d;
-  try { d = await api('POST', '/api/ping/once?host=' + encodeURIComponent(mon.host)); }
-  catch (e) { d = { ok: false, host: mon.host, time: new Date().toISOString() }; }
-  if (!mon.running) return;
-  const stamp = new Date(d.time).toLocaleTimeString(); mon.sent++; mon.seq++;
-  if (d.ok) {
-    if (mon.consecLost > 0) {
-      logLine(`<span class="t">[${stamp}] connection restored after ${mon.consecLost} timeout(s), ~${Math.round((Date.now() - mon.outageStart) / 1000)}s</span>`);
-      $('mAlert').className = 'alert';
-    }
-    mon.consecLost = 0; mon.outageStart = null;
-    mon.sum += d.ms; mon.min = Math.min(mon.min, d.ms); mon.max = Math.max(mon.max, d.ms); mon.points.push(d.ms);
-    logLine(`[${stamp}] reply from ${esc(d.host)}: seq=${mon.seq} time=${d.ms} ms`);
-    setMon('ok', `Connected, ${d.ms} ms (${band(d.ms) === 'g' ? 'good' : band(d.ms) === 'o' ? 'fair' : 'poor'})`);
-    document.title = 'Connection Tester';
-  } else {
-    mon.lost++; mon.consecLost++; if (!mon.outageStart) mon.outageStart = Date.now(); mon.points.push(null);
-    logLine(`<span class="t">[${stamp}] PING OUT: request timed out (seq=${mon.seq})</span>`);
-    setMon('bad', `Ping out: ${mon.consecLost} consecutive timeout(s)`);
-    $('mAlert').textContent = `Connection lost: ${mon.consecLost} consecutive timeout(s) since ${new Date(mon.outageStart).toLocaleTimeString()}`;
-    $('mAlert').className = 'alert on'; document.title = '⚠ PING OUT, Connection Tester';
-  }
-  if (mon.points.length > MAX_POINTS) mon.points.shift();
-  monStats(); redraw();
-  if (!$('mT').checked && mon.sent >= (+$('mN').value || 1)) { stopMon('Completed'); return; }
-  mon.timer = setTimeout(tick, Math.max(0, Math.max(1, +$('mInt').value || 1) * 1000 - (Date.now() - t0)));
-}
-function resetMon() {
-  Object.assign(mon, { seq:0, sent:0, lost:0, sum:0, min:Infinity, max:0, points:[], consecLost:0, outageStart:null });
-  logLines = []; $('mLog').textContent = 'Press Start.'; $('mAlert').className = 'alert'; $('saveBox').hidden = true;
-  document.title = 'Connection Tester'; monStats(); redraw();
-}
-function stopMon(label) {
-  mon.running = false; clearTimeout(mon.timer);
-  const ok = mon.sent - mon.lost;
-  if (mon.sent) logLine(`\nPing statistics for ${esc(mon.host)}:\n    Packets: Sent = ${mon.sent}, Received = ${ok}, Lost = ${mon.lost} (${(mon.lost / mon.sent * 100).toFixed(0)}% loss)` +
-    (ok ? `\n    Round trip: Minimum = ${mon.min.toFixed(1)}ms, Maximum = ${mon.max.toFixed(1)}ms, Average = ${(mon.sum / ok).toFixed(1)}ms` : ''));
-  $('mGo').textContent = 'Start'; $('mGo').classList.remove('stop');
-  ['mT'].forEach((i) => { $(i).disabled = false; }); $('mN').disabled = $('mT').checked; lockEp(false);
-  $('live').classList.remove('on'); setMon('', label);
-  if (mon.sent) openSave();
-}
-$('mGo').onclick = () => {
-  if (mon.running) return stopMon('Stopped');
-  const host = currentHost(); if (!host) { setMon('bad', 'Enter a host first'); return; }
-  if (mon.sent) resetMon();
-  mon.host = host; mon.startedAt = new Date().toISOString(); mon.running = true; mon.net = null;
-  $('mGo').textContent = 'Stop'; $('mGo').classList.add('stop'); $('mT').disabled = true; $('mN').disabled = true; lockEp(true);
-  $('live').classList.add('on'); setMon('', 'Starting…'); $('saveBox').hidden = true;
-  detectNet(); tick();
-};
-$('mClear').onclick = () => { if (!mon.running) resetMon(); else { const h = mon.host, s = mon.startedAt; resetMon(); mon.host = h; mon.startedAt = s; } };
-
-/* ---------- save to history ---------- */
-async function detectNet() {
-  $('netInfo').textContent = 'Detecting network details…';
-  try {
-    mon.net = await api('GET', '/api/network'); fillNet();
-  } catch (e) { $('netInfo').textContent = 'Network details unavailable: ' + e.message; }
-}
-function fillNet() {
-  const n = mon.net; if (!n) return;
-  if (n.suggestedType) $('fType').value = n.suggestedType;
-  const w = n.wifi;
-  if (w && w.ssid && !$('fSsid').value) $('fSsid').value = w.ssid;
-  const parts = [];
-  if (n.port) parts.push(`${n.port} (${n.interface})`); if (n.ip) parts.push('IP ' + n.ip); if (n.gateway) parts.push('gateway ' + n.gateway);
-  if (w) { if (w.channel) parts.push('channel ' + w.channel); if (w.phyMode) parts.push(w.phyMode); if (w.signal) parts.push('signal ' + w.signal);
-           if (w.txRateMbps != null) parts.push(w.txRateMbps + ' Mbps link'); if (w.security) parts.push('security ' + w.security); }
-  $('netInfo').textContent = 'Network details: ' + (parts.join(' · ') || n.note || 'none detected');
-}
-function openSave() { $('saveBox').hidden = false; $('fMsg').textContent = ''; fillNet(); if (!mon.net) detectNet(); $('saveBox').scrollIntoView({ block: 'nearest' }); }
-$('fDetect').onclick = () => { mon.net = null; detectNet(); };
-$('fDiscard').onclick = () => { $('saveBox').hidden = true; };
-$('saveBox').onsubmit = async (ev) => {
-  ev.preventDefault(); const ok = mon.sent - mon.lost, n = mon.net || {}, w = n.wifi || {};
-  try {
-    await api('POST', '/api/history', {
-      target: mon.host, startedAt: mon.startedAt, durationSec: Math.round((Date.now() - new Date(mon.startedAt)) / 1000),
-      sent: mon.sent, lost: mon.lost, lossPct: mon.sent ? +(mon.lost / mon.sent * 100).toFixed(1) : 0,
-      minMs: ok ? +mon.min.toFixed(1) : null, avgMs: ok ? +(mon.sum / ok).toFixed(1) : null, maxMs: ok ? +mon.max.toFixed(1) : null,
-      connectionType: $('fType').value, location: $('fPlace').value, notes: $('fNotes').value,
-      network: { interface: n.interface, port: n.port, ip: n.ip, gateway: n.gateway },
-      wifi: { ssid: $('fSsid').value.trim(), channel: w.channel, phyMode: w.phyMode, security: w.security, signal: w.signal, noise: w.noise, txRateMbps: w.txRateMbps },
-    });
-    $('fMsg').textContent = 'Saved to History.'; $('fNotes').value = ''; setTimeout(() => { $('saveBox').hidden = true; }, 1200);
-  } catch (e) { $('fMsg').textContent = 'Could not save: ' + e.message; }
-};
-
-/* ---------- history ---------- */
-let histCache = [];
-const LABEL = { wifi:'Wi-Fi', wired:'Wired', mobile:'Mobile', shared:'Shared', other:'Other', office:'Office', home:'Home', outside:'Outside',
-                'free-hotspot':'Free hotspot', hotel:'Hotel', train:'Train', airplane:'Airplane' };
-async function loadHistory() {
-  try { histCache = await api('GET', '/api/history'); } catch (e) { $('hList').textContent = 'Error: ' + e.message; return; }
-  $('hCount').textContent = histCache.length + ' session(s)';
-  $('hList').innerHTML = histCache.length ? '' : '<p class="muted">No saved sessions yet. Run the monitor, stop it, and save.</p>';
-  for (const e of histCache) {
-    const d = document.createElement('details'); d.className = 'h';
-    const w = e.wifi || {}, n = e.network || {};
-    d.innerHTML = `<summary><strong>${esc(new Date(e.savedAt).toLocaleString())}</strong><span class="mono">${esc(e.target)}</span>
-      <span class="chip">${esc(LABEL[e.connectionType] || e.connectionType)}</span><span class="chip">${esc(LABEL[e.location] || e.location)}</span>
-      ${e.avgMs != null ? pill(e.avgMs) : '<span class="pill r">no reply</span>'}<span class="muted">${e.lossPct ?? 0}% loss</span></summary>
-      <dl><dt>Duration</dt><dd>${e.durationSec ?? '–'} s, ${e.sent ?? 0} sent, ${e.lost ?? 0} timeouts</dd>
-      <dt>Min / Avg / Max</dt><dd>${e.minMs ?? '–'} / ${e.avgMs ?? '–'} / ${e.maxMs ?? '–'} ms</dd>
-      <dt>Interface</dt><dd>${esc([n.port, n.interface, n.ip, n.gateway && 'gw ' + n.gateway].filter(Boolean).join(' · ') || '–')}</dd>
-      ${w.ssid || w.channel ? `<dt>Wi-Fi</dt><dd>${esc([w.ssid, w.channel, w.phyMode, w.signal && 'signal ' + w.signal, w.txRateMbps != null && w.txRateMbps + ' Mbps', w.security].filter(Boolean).join(' · '))}</dd>` : ''}
-      <dt>Notes</dt><dd>${esc(e.notes) || '–'}</dd></dl>
-      <div class="row"><button class="btn ghost sm" data-del="${esc(e.id)}">Delete</button></div>`;
-    $('hList').appendChild(d);
-  }
-  const max = Math.max(1, ...histCache.map((e) => e.avgMs || 0));
-  $('hBars').innerHTML = histCache.slice(0, 30).map((e) => `<div class="brow"><span class="lbl" title="${esc(e.target)}">${esc((LABEL[e.location] || e.location) + ' · ' + (LABEL[e.connectionType] || e.connectionType))}</span>
-    <div class="t"><div class="${e.avgMs != null ? band(e.avgMs) : 'r'}" style="width:${e.avgMs != null ? Math.max(2, e.avgMs / max * 100) : 100}%"></div></div>
-    <span class="v">${e.avgMs != null ? pill(e.avgMs) : '–'}</span></div>`).join('') || '<span class="muted">No data.</span>';
-}
-$('hList').onclick = async (ev) => {
-  const id = ev.target.dataset && ev.target.dataset.del; if (!id || !confirm('Delete this session from history?')) return;
-  try { await api('DELETE', '/api/history/' + encodeURIComponent(id)); loadHistory(); } catch (e) { alert('Could not delete: ' + e.message); }
-};
-$('hExport').onclick = () => {
-  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(histCache, null, 2)], { type: 'application/json' }));
-  a.download = 'connection-tester-history.json'; a.click(); URL.revokeObjectURL(a.href);
-};
-
-/* ---------- regions ---------- */
-let REG = {}; fetch('/api/regions').then((r) => r.json()).then((r) => { REG = r; });
-const groupOf = (c) => c.startsWith('eu-') ? 'eu' : c.startsWith('us-') ? 'us' : c.startsWith('ap-') ? 'ap' : 'other';
-$('rGo').onclick = async () => {
-  const g = $('rGroup').value, list = Object.keys(REG).filter((c) => g === 'all' || groupOf(c) === g);
-  $('rGo').disabled = true; $('rGroup').disabled = true;
-  const results = []; let done = 0, next = 0;
-  const draw = () => {
-    results.sort((a, b) => (a.ok ? a.minMs : 1e9) - (b.ok ? b.minMs : 1e9));
-    const ok = results.filter((r) => r.ok), max = Math.max(1, ...ok.map((r) => r.minMs));
-    $('rTable').tBodies[0].innerHTML = results.map((r) => r.ok
-      ? `<tr><td class="mono">${r.region}</td><td>${esc(REG[r.region])}</td><td>${pill(r.minMs)}</td></tr>`
-      : `<tr><td class="mono">${r.region}</td><td>${esc(REG[r.region])}</td><td class="fail">unreachable (${esc(r.error)})</td></tr>`).join('');
-    $('rBars').innerHTML = results.map((r) => `<div class="brow"><span class="lbl">${r.region} · ${esc(REG[r.region])}</span>
-      <div class="t"><div class="${r.ok ? band(r.minMs) : 'r'}" style="width:${r.ok ? Math.max(2, r.minMs / max * 100) : 100}%"></div></div>
-      <span class="v">${r.ok ? pill(r.minMs) : '<span class="fail">n/a</span>'}</span></div>`).join('');
-    $('rBest').textContent = ok.length ? `${ok[0].region} · ${Math.round(ok[0].minMs)} ms` : '–';
-    setVal('rCount', results.length); setVal('rFail', results.length - ok.length);
-    $('rBar').style.width = (done / list.length * 100) + '%'; $('rPhase').textContent = done === list.length ? 'Done' : `Testing… ${done}/${list.length}`;
-  };
-  const worker = async () => { while (next < list.length) { const c = list[next++];
-    try { results.push(await api('POST', '/api/region/check?region=' + c)); } catch (e) { results.push({ region: c, ok: false, error: e.message }); }
-    done++; draw(); } };
-  draw(); await Promise.all([worker(), worker(), worker(), worker()]);
-  $('rGo').disabled = false; $('rGroup').disabled = false;
-};
-
-/* ---------- speed ---------- */
-const DL_SIZES = [1e6, 5e6, 10e6, 25e6], UL_SIZES = [1e6, 5e6, 10e6];
-$('speedGo').onclick = async () => {
-  $('speedGo').disabled = true; ['dl', 'ul'].forEach((i) => setVal(i, '–', 'Mbps')); setVal('lat', '–', 'ms'); setVal('jit', '–', 'ms');
-  const rows = []; const total = 1 + DL_SIZES.length + UL_SIZES.length; let step = 0;
-  const tickS = (m) => { $('phase').textContent = m; $('bar').style.width = (step / total * 100) + '%'; };
-  const drawRows = () => { const max = Math.max(1, ...rows.map((r) => r.mbps));
-    $('speedBars').innerHTML = rows.map((r) => `<div class="brow"><span class="lbl">${r.label}</span><div class="t"><div class="n" style="width:${Math.max(2, r.mbps / max * 100)}%"></div></div><span class="v">${r.mbps.toFixed(1)} Mbps</span></div>`).join(''); };
-  try {
-    tickS('Measuring latency…'); const l = await api('POST', '/api/speed/latency'); step++;
-    setVal('lat', l.avgMs.toFixed(0), 'ms'); setVal('jit', l.jitterMs.toFixed(1), 'ms');
-    let best = 0;
-    for (const s of DL_SIZES) { tickS(`Download ${s / 1e6} MB…`); const d = await api('POST', '/api/speed/download?bytes=' + s); step++;
-      best = Math.max(best, d.mbps); setVal('dl', best.toFixed(1), 'Mbps'); rows.push({ label: `↓ ${s / 1e6} MB`, mbps: d.mbps }); drawRows();
-      if (d.seconds > 8) { step += DL_SIZES.length - DL_SIZES.indexOf(s) - 1; break; } }
-    best = 0;
-    for (const s of UL_SIZES) { tickS(`Upload ${s / 1e6} MB…`); const u = await api('POST', '/api/speed/upload?bytes=' + s); step++;
-      best = Math.max(best, u.mbps); setVal('ul', best.toFixed(1), 'Mbps'); rows.push({ label: `↑ ${s / 1e6} MB`, mbps: u.mbps }); drawRows();
-      if (u.seconds > 8) break; }
-    step = total; tickS('Done');
-  } catch (e) { $('phase').textContent = 'Error: ' + e.message; }
-  finally { $('speedGo').disabled = false; }
-};
-
-/* ---------- changelog (rendered from CHANGELOG.md, text only) ---------- */
-let clLoaded = false;
-async function loadChangelog() {
-  if (clLoaded) return;
-  try {
-    const md = await (await fetch('/api/changelog')).text(); let html = '', inList = false;
-    for (const line of md.split('\n')) {
-      const li = /^\s*[-*]\s+(.*)/.exec(line); if (!li && inList) { html += '</ul>'; inList = false; }
-      if (/^# /.test(line)) continue;
-      else if (/^## /.test(line)) html += `<h2>${esc(line.slice(3))}</h2>`;
-      else if (/^### /.test(line)) html += `<h3>${esc(line.slice(4))}</h3>`;
-      else if (li) { if (!inList) { html += '<ul>'; inList = true; } html += `<li>${esc(li[1])}</li>`; }
-      else if (line.trim()) html += `<p class="muted">${esc(line)}</p>`;
-    }
-    $('clBody').innerHTML = html + (inList ? '</ul>' : ''); clLoaded = true;
-  } catch { $('clBody').textContent = 'Could not load the changelog.'; }
-}
-
-/* ---------- welcome ---------- */
-const openWelcome = () => { if (!$('welcome').open) $('welcome').showModal(); };
-$('help').onclick = openWelcome;
-$('wClose').onclick = () => { if ($('wHide').checked) lsSet('welcomed', '1'); $('welcome').close(); };
-if (lsGet('welcomed', '0') !== '1') openWelcome();
-
-monStats(); route();
-</script>
+<script src="/stats.js"></script>
+<script src="/app.js"></script>
 </body>
 </html>

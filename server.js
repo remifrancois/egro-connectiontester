@@ -4,15 +4,19 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const net = require('net');
+const https = require('https');
 const dns = require('dns');
 const crypto = require('crypto');
 const { execFile } = require('child_process');
+const Stats = require('./public/stats.js');
 
 const HOST = process.env.HOST || '127.0.0.1';
 const PORT = parseInt(process.env.PORT || '3000', 10);
 const DATA_DIR = path.join(__dirname, 'data');
 const HISTORY_FILE = path.join(DATA_DIR, 'history.json');
+const SPEED_FILE = path.join(DATA_DIR, 'speed.json');
 const IS_MAC = process.platform === 'darwin';
+const IS_WIN = process.platform === 'win32';
 
 // ---------------------------------------------------------------- helpers
 const sendJson = (res, code, body) => {
@@ -32,22 +36,25 @@ const HOSTNAME_RE = /^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9](
 const validHost = (h) => typeof h === 'string' && h.length > 0 && h.length <= 253 && (net.isIPv4(h) || HOSTNAME_RE.test(h));
 
 // ---------------------------------------------------------------- ping
-const pingArgs = (count, host) => IS_MAC
-  ? ['-c', String(count), '-t', '10', host]
+const pingArgs = (count, host) => IS_WIN
+  ? ['-n', String(count), '-w', '2000', host]
+  : IS_MAC ? ['-c', String(count), '-t', '10', host]
   : ['-c', String(count), '-w', '10', host];
+
+// Parses ping output from macOS / Linux ("min/avg/max = a/b/c", "x% packet loss") and Windows ("Average = 13ms", "(0% loss)").
+function parsePingOutput(out) {
+  const loss = /(\d+(?:\.\d+)?)% (?:packet )?loss/.exec(out);
+  const rtt = /= ([\d.]+)\/([\d.]+)\/([\d.]+)/.exec(out);
+  const win = /Minimum = (\d+)ms, Maximum = (\d+)ms, Average = (\d+)ms/.exec(out);
+  const rttMs = rtt ? { min: +rtt[1], avg: +rtt[2], max: +rtt[3] } : win ? { min: +win[1], avg: +win[3], max: +win[2] } : null;
+  return { ok: !!rttMs, packetLossPercent: loss ? parseFloat(loss[1]) : null, rttMs };
+}
 
 function icmpPing(host, count = 4) {
   return new Promise((resolve) => {
     execFile('ping', pingArgs(count, host), { timeout: 15000 }, (err, stdout, stderr) => {
       const out = (stdout || '') + (stderr || '');
-      const loss = /(\d+(?:\.\d+)?)% packet loss/.exec(out);
-      const rtt = /= ([\d.]+)\/([\d.]+)\/([\d.]+)/.exec(out);
-      resolve({
-        ok: !!rtt,
-        packetLossPercent: loss ? parseFloat(loss[1]) : null,
-        rttMs: rtt ? { min: +rtt[1], avg: +rtt[2], max: +rtt[3] } : null,
-        raw: out.trim(),
-      });
+      resolve({ ...parsePingOutput(out), raw: out.trim() });
     });
   });
 }
@@ -67,11 +74,48 @@ function tcpCheck(host, port = 443, timeoutMs = 5000) {
   });
 }
 
+// HTTPS probe: DNS, TCP connect, TLS handshake and time to first byte of a HEAD request. Any HTTP status counts as reachable.
+function httpsProbe(host, timeoutMs = 8000) {
+  return new Promise((resolve) => {
+    const t0 = process.hrtime.bigint();
+    const ms = () => Number(process.hrtime.bigint() - t0) / 1e6;
+    const r = { host, ok: false };
+    let tDns = null, tTcp = null, tTls = null, finished = false;
+    const finish = (extra) => { if (finished) return; finished = true; Object.assign(r, extra); req.destroy(); resolve(r); };
+    const req = https.request({ host, port: 443, method: 'HEAD', path: '/', agent: false, timeout: timeoutMs,
+      headers: { 'User-Agent': 'connection-tester', Accept: '*/*', Connection: 'close' } }, (res) => {
+      const ttfb = ms();
+      const dnsMs = tDns ?? 0, tcpMs = tTcp != null ? tTcp - dnsMs : null, tlsMs = tTls != null && tTcp != null ? tTls - tTcp : null;
+      finish({ ok: true, status: res.statusCode, dnsMs, tcpMs, tlsMs, serverMs: tTls != null ? ttfb - tTls : null, ttfbMs: ttfb, tls: r.tls || null });
+    });
+    req.on('socket', (s) => {
+      s.once('lookup', () => { tDns = ms(); });
+      s.once('connect', () => { tTcp = ms(); });
+      s.once('secureConnect', () => { tTls = ms(); try { r.tls = s.getProtocol(); } catch { /* ignore */ } });
+    });
+    req.on('timeout', () => finish({ error: 'timeout' }));
+    req.on('error', (e) => finish({ error: e.code || e.message }));
+    req.end();
+  });
+}
+
+// DNS resolution time against the configured resolver (resolve4 queries the resolver, not the OS cache).
+async function dnsTest(host, n = 3) {
+  if (net.isIPv4(host)) return { host, ok: false, error: 'IP address: no DNS lookup needed' };
+  const samples = [];
+  for (let i = 0; i < n; i++) {
+    const s = process.hrtime.bigint();
+    try { await dns.promises.resolve4(host); samples.push(Number(process.hrtime.bigint() - s) / 1e6); }
+    catch (e) { return { host, ok: false, error: e.code || e.message }; }
+  }
+  return { host, ok: true, avgMs: samples.reduce((a, b) => a + b, 0) / n, minMs: Math.min(...samples), samples, resolver: dns.getServers()[0] || null };
+}
+
 function pingOnce(host) {
   // Single echo. A timeout is the "ping out" signal.
-  const args = IS_MAC ? ['-c', '1', '-W', '2000', host] : ['-c', '1', '-W', '2', host];
+  const args = IS_WIN ? ['-n', '1', '-w', '2000', host] : IS_MAC ? ['-c', '1', '-W', '2000', host] : ['-c', '1', '-W', '2', host];
   return new Promise((resolve) => execFile('ping', args, { timeout: 5000 }, (err, stdout) => {
-    const m = /time[=<]([\d.]+) ?ms/.exec(stdout || '');
+    const m = /time[=<]([\d.]+) ?ms/.exec(stdout || '');  // also matches Windows "time=12ms" / "time<1ms"
     resolve({ host, time: new Date().toISOString(), ok: !!m, ms: m ? parseFloat(m[1]) : null });
   }));
 }
@@ -205,18 +249,26 @@ function writeHistory(list) {
   fs.writeFileSync(tmp, JSON.stringify(list, null, 2));
   fs.renameSync(tmp, HISTORY_FILE);
 }
-function cleanEntry(b) {
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const cleanSamples = (v) => (Array.isArray(v) ? v.slice(-3600).map((x) => (Number.isFinite(x) ? Math.round(x * 10) / 10 : null)) : []);
+// keepMeta: used by import, keeps a valid id and savedAt from the file.
+function cleanEntry(b, keepMeta = false) {
   if (!b || typeof b !== 'object') return null;
   if (!validHost(b.target)) return null;
   const w = b.wifi && typeof b.wifi === 'object' ? b.wifi : {};
+  const savedOk = keepMeta && typeof b.savedAt === 'string' && !Number.isNaN(Date.parse(b.savedAt));
+  const samples = cleanSamples(b.samples);
+  const st = Stats.summary(samples);
   return {
-    id: crypto.randomUUID(),
-    savedAt: new Date().toISOString(),
+    id: keepMeta && typeof b.id === 'string' && UUID_RE.test(b.id) ? b.id : crypto.randomUUID(),
+    savedAt: savedOk ? new Date(b.savedAt).toISOString() : new Date().toISOString(),
     startedAt: str(b.startedAt, 40),
     durationSec: num(b.durationSec),
     target: b.target,
     sent: num(b.sent), lost: num(b.lost), lossPct: num(b.lossPct),
     minMs: num(b.minMs), avgMs: num(b.avgMs), maxMs: num(b.maxMs),
+    medianMs: num(b.medianMs) ?? num(st.median), p95Ms: num(b.p95Ms) ?? num(st.p95), p99Ms: num(b.p99Ms) ?? num(st.p99), jitterMs: num(b.jitterMs) ?? num(st.jitter),
+    intervalSec: num(b.intervalSec), samples,
     connectionType: TYPES.includes(b.connectionType) ? b.connectionType : 'other',
     location: PLACES.includes(b.location) ? b.location : 'other',
     notes: str(b.notes, 2000),
@@ -229,6 +281,20 @@ function cleanEntry(b) {
       signal: str(w.signal, 20), noise: str(w.noise, 20), txRateMbps: num(w.txRateMbps),
     },
   };
+}
+
+function readJson(file) { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return []; } }
+function writeJson(file, list) {
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  const tmp = file + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(list, null, 2));
+  fs.renameSync(tmp, file);
+}
+// Speed test results (local file, newest first, capped).
+function cleanSpeed(b) {
+  if (!b || typeof b !== 'object') return null;
+  return { id: crypto.randomUUID(), at: new Date().toISOString(), downloadMbps: num(b.downloadMbps), uploadMbps: num(b.uploadMbps),
+    latencyMs: num(b.latencyMs), jitterMs: num(b.jitterMs), dnsMs: num(b.dnsMs), type: str(b.type, 20) };
 }
 
 function readBody(req, limit = 20000) {
@@ -245,6 +311,13 @@ function readBody(req, limit = 20000) {
 const ALLOWED_HOSTS = new Set([`127.0.0.1:${PORT}`, `localhost:${PORT}`]);
 const ALLOWED_ORIGINS = new Set([`http://127.0.0.1:${PORT}`, `http://localhost:${PORT}`]);
 
+// Static files are an exact allowlist: no path from the request is ever joined to the filesystem.
+const STATIC = {
+  '/': ['index.html', 'text/html; charset=utf-8'], '/index.html': ['index.html', 'text/html; charset=utf-8'],
+  '/app.js': ['app.js', 'text/javascript; charset=utf-8'], '/app.css': ['app.css', 'text/css; charset=utf-8'],
+  '/stats.js': ['stats.js', 'text/javascript; charset=utf-8'], '/favicon.svg': ['favicon.svg', 'image/svg+xml'],
+};
+
 const server = http.createServer(async (req, res) => {
   try {
     if (!ALLOWED_HOSTS.has(req.headers.host)) return sendJson(res, 403, { error: 'bad host' });
@@ -255,8 +328,7 @@ const server = http.createServer(async (req, res) => {
     const p = url.pathname;
 
     // static
-    if (req.method === 'GET' && (p === '/' || p === '/index.html')) return sendFile(res, path.join(__dirname, 'public', 'index.html'), 'text/html; charset=utf-8');
-    if (req.method === 'GET' && p === '/favicon.svg') return sendFile(res, path.join(__dirname, 'public', 'favicon.svg'), 'image/svg+xml');
+    if (req.method === 'GET' && Object.hasOwn(STATIC, p)) return sendFile(res, path.join(__dirname, 'public', STATIC[p][0]), STATIC[p][1]);
     if (req.method === 'GET' && p === '/api/changelog') return sendFile(res, path.join(__dirname, 'CHANGELOG.md'), 'text/markdown; charset=utf-8');
 
     // ping
@@ -268,12 +340,31 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { host, time: new Date().toISOString(), icmp, tcp, reachable: icmp.ok || tcp.ok });
     }
 
+    // HTTPS probe and DNS timing
+    if (req.method === 'POST' && (p === '/api/https' || p === '/api/dns')) {
+      const host = url.searchParams.get('host');
+      if (!validHost(host)) return sendJson(res, 400, { error: 'invalid host (hostname or IPv4 only)' });
+      return sendJson(res, 200, p === '/api/https' ? await httpsProbe(host) : await dnsTest(host));
+    }
+
     // regions
     if (req.method === 'GET' && p === '/api/regions') return sendJson(res, 200, REGIONS);
     if (req.method === 'POST' && p === '/api/region/check') {
       const region = url.searchParams.get('region');
       if (!Object.hasOwn(REGIONS, region)) return sendJson(res, 400, { error: 'unknown region' });
       return sendJson(res, 200, await regionCheck(region));
+    }
+
+    // speed history
+    if (p === '/api/speed/history') {
+      if (req.method === 'GET') return sendJson(res, 200, readJson(SPEED_FILE));
+      if (req.method === 'POST') {
+        let body; try { body = JSON.parse(await readBody(req)); } catch { return sendJson(res, 400, { error: 'invalid JSON' }); }
+        const e = cleanSpeed(body); if (!e) return sendJson(res, 400, { error: 'invalid entry' });
+        const list = readJson(SPEED_FILE); list.unshift(e); writeJson(SPEED_FILE, list.slice(0, 200));
+        return sendJson(res, 201, e);
+      }
+      if (req.method === 'DELETE') { writeJson(SPEED_FILE, []); return sendJson(res, 200, { ok: true }); }
     }
 
     // speed
@@ -294,13 +385,40 @@ const server = http.createServer(async (req, res) => {
 
     // history
     if (p === '/api/history' && req.method === 'GET') return sendJson(res, 200, readHistory());
+    if (p === '/api/history/import' && req.method === 'POST') {
+      let body;
+      try { body = JSON.parse(await readBody(req, 8e6)); } catch { return sendJson(res, 400, { error: 'invalid JSON' }); }
+      if (!Array.isArray(body)) return sendJson(res, 400, { error: 'expected a JSON array of sessions' });
+      const list = readHistory(), have = new Set(list.map((e) => e.id));
+      let added = 0, skipped = 0;
+      for (const raw of body.slice(0, 500)) {
+        const e = cleanEntry(raw, true);
+        if (!e || have.has(e.id)) { skipped++; continue; }
+        have.add(e.id); list.push(e); added++;
+      }
+      list.sort((a, b) => Date.parse(b.savedAt) - Date.parse(a.savedAt));
+      writeHistory(list.slice(0, 500));
+      return sendJson(res, 200, { added, skipped });
+    }
     if (p === '/api/history' && req.method === 'POST') {
       let body;
-      try { body = JSON.parse(await readBody(req)); } catch { return sendJson(res, 400, { error: 'invalid JSON' }); }
+      try { body = JSON.parse(await readBody(req, 300000)); } catch { return sendJson(res, 400, { error: 'invalid JSON' }); }
       const entry = cleanEntry(body);
       if (!entry) return sendJson(res, 400, { error: 'invalid entry' });
       const list = readHistory(); list.unshift(entry); writeHistory(list.slice(0, 500));
       return sendJson(res, 201, entry);
+    }
+    if (p.startsWith('/api/history/') && req.method === 'PATCH') {
+      const id = p.slice('/api/history/'.length);
+      let body; try { body = JSON.parse(await readBody(req)); } catch { return sendJson(res, 400, { error: 'invalid JSON' }); }
+      if (!body || typeof body !== 'object') return sendJson(res, 400, { error: 'invalid body' });
+      const list = readHistory(), e = list.find((x) => x.id === id);
+      if (!e) return sendJson(res, 404, { error: 'not found' });
+      if (TYPES.includes(body.connectionType)) e.connectionType = body.connectionType;
+      if (PLACES.includes(body.location)) e.location = body.location;
+      if (typeof body.notes === 'string') e.notes = str(body.notes, 2000);
+      if (typeof body.ssid === 'string') e.wifi = { ...(e.wifi || {}), ssid: str(body.ssid, 64) };
+      writeHistory(list); return sendJson(res, 200, e);
     }
     if (p.startsWith('/api/history/') && req.method === 'DELETE') {
       const id = p.slice('/api/history/'.length);
@@ -315,4 +433,7 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-server.listen(PORT, HOST, () => console.log(`Connection Tester listening on http://${HOST}:${PORT}`));
+if (require.main === module) {
+  server.listen(PORT, HOST, () => console.log(`Connection Tester listening on http://${HOST}:${PORT}`));
+}
+module.exports = { validHost, cleanEntry, parsePingOutput, cleanSpeed };

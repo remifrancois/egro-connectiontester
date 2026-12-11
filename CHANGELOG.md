@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.0.0
+- **Simple / Enhanced switch** in the top bar. Simple is a plain ping (plus Features and Changelog). Enhanced adds everything below. The choice is remembered.
+- OpenAI and Anthropic endpoint presets.
+- Ping: new HTTPS check (DNS, TCP connect, TLS handshake, server wait, time to first byte, HTTP status).
+- Monitor: median, P95, P99 and jitter next to min / avg / max.
+- Monitor chart: hover tooltip, window of 1 min / 5 min / 15 min / 1 hour, median trend line (checkbox, distinct colour, adjustable 5 to 60 samples), text summary for screen readers.
+- Monitor: ping several endpoints at once and overlay them on the chart, with a comparison table.
+- Monitor: optional sound and desktop notification on outage and on recovery.
+- "Save to history" is now a pop-up (closes with Esc or a click outside).
+- History: raw samples, median, P95, P99 and jitter are saved with each session. Search and filters, edit a session, per-session chart, compare up to 4 sessions, averages by connection type and place, CSV export, JSON import.
+- Regions: sort by latency or name, best-region marker, "Retest failed" button.
+- Speed test: DNS lookup time, and a saved history of results.
+- Windows: ping parsing and flags added (not tested on a real Windows machine).
+- `npm test` (Node built-in test runner), Dockerfile, front end split into `app.js`, `app.css`, `stats.js`.
+
 ## 1.0.0 - 2026-12-11
 - Full-width two-column layout: tests on the left, graphics on the right.
 - Top navigation: Ping, Monitor, Regions, Speed test, History, Features, Changelog.
