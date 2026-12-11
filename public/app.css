@@ -123,3 +123,6 @@
   .tools input[type=search] { min-width:12rem; }
   canvas.sess { height:180px; margin-top:.6rem; }
   canvas.hov { cursor:crosshair; }
+  .badge { display:inline-block; min-width:5.4rem; text-align:center; padding:.1rem .55rem; border-radius:6px; font-size:.74rem; font-weight:700; letter-spacing:.02em; }
+  .badge.ping { background:color-mix(in srgb, var(--accent) 22%, transparent); color:var(--text); border:1px solid color-mix(in srgb, var(--accent) 60%, transparent); }
+  .badge.speed { background:color-mix(in srgb, var(--accent2) 22%, transparent); color:var(--text); border:1px solid color-mix(in srgb, var(--accent2) 60%, transparent); }

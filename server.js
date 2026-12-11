@@ -14,7 +14,6 @@ const HOST = process.env.HOST || '127.0.0.1';
 const PORT = parseInt(process.env.PORT || '3000', 10);
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const HISTORY_FILE = path.join(DATA_DIR, 'history.json');
-const SPEED_FILE = path.join(DATA_DIR, 'speed.json');
 const IS_MAC = process.platform === 'darwin';
 const IS_WIN = process.platform === 'win32';
 
@@ -22,6 +21,7 @@ const IS_WIN = process.platform === 'win32';
 // Defence in depth for the local UI: no inline script, no framing, no third-party connections, no referrer leaks.
 const SEC_HEADERS = {
   'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
   'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'DENY', 'Cross-Origin-Resource-Policy': 'same-origin',
 };
 const sendJson = (res, code, body) => {
@@ -277,6 +277,8 @@ function cleanEntry(b, keepMeta = false) {
     minMs: num(b.minMs), avgMs: num(b.avgMs), maxMs: num(b.maxMs),
     medianMs: num(b.medianMs) ?? num(st.median), p95Ms: num(b.p95Ms) ?? num(st.p95), p99Ms: num(b.p99Ms) ?? num(st.p99), jitterMs: num(b.jitterMs) ?? num(st.jitter),
     intervalSec: num(b.intervalSec), samples,
+    kind: b.kind === 'speed' ? 'speed' : 'ping',
+    downloadMbps: num(b.downloadMbps), uploadMbps: num(b.uploadMbps), latencyMs: num(b.latencyMs), dnsMs: num(b.dnsMs),
     connectionType: TYPES.includes(b.connectionType) ? b.connectionType : 'other',
     location: PLACES.includes(b.location) ? b.location : 'other',
     notes: str(b.notes, 2000),
@@ -289,15 +291,6 @@ function cleanEntry(b, keepMeta = false) {
       signal: str(w.signal, 20), noise: str(w.noise, 20), txRateMbps: num(w.txRateMbps),
     },
   };
-}
-
-function readJson(file) { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return []; } }
-const writeJson = writeJsonPrivate;
-// Speed test results (local file, newest first, capped).
-function cleanSpeed(b) {
-  if (!b || typeof b !== 'object') return null;
-  return { id: crypto.randomUUID(), at: new Date().toISOString(), downloadMbps: num(b.downloadMbps), uploadMbps: num(b.uploadMbps),
-    latencyMs: num(b.latencyMs), jitterMs: num(b.jitterMs), dnsMs: num(b.dnsMs), type: str(b.type, 20) };
 }
 
 function readBody(req, limit = 20000) {
@@ -323,9 +316,20 @@ const STATIC = {
   '/mode.js': ['mode.js', 'text/javascript; charset=utf-8'], '/favicon.svg': ['favicon.svg', 'image/svg+xml'],
 };
 
+// Cap on concurrent API work (each ping / probe / speed request can spawn a process or a socket).
+const MAX_INFLIGHT = 64; let inflight = 0;
+
 const server = http.createServer(async (req, res) => {
+  if (req.url.startsWith('/api/')) {
+    if (inflight >= MAX_INFLIGHT) return sendJson(res, 429, { error: 'too many requests in progress' });
+    inflight++; let freed = false; const free = () => { if (!freed) { freed = true; inflight--; } };
+    res.on('close', free); res.on('finish', free);
+  }
   try {
     if (!ALLOWED_HOSTS.has(req.headers.host)) return sendJson(res, 403, { error: 'bad host' });
+    // Browsers label every request. A page on another site must never drive this local app, even for GETs whose answer it cannot read.
+    const site = req.headers['sec-fetch-site'];
+    if (site && site !== 'same-origin' && site !== 'none') return sendJson(res, 403, { error: 'cross-site request blocked' });
     if (req.method !== 'GET' && req.headers.origin && !ALLOWED_ORIGINS.has(req.headers.origin)) {
       return sendJson(res, 403, { error: 'bad origin' });
     }
@@ -358,18 +362,6 @@ const server = http.createServer(async (req, res) => {
       const region = url.searchParams.get('region');
       if (!Object.hasOwn(REGIONS, region)) return sendJson(res, 400, { error: 'unknown region' });
       return sendJson(res, 200, await regionCheck(region));
-    }
-
-    // speed history
-    if (p === '/api/speed/history') {
-      if (req.method === 'GET') return sendJson(res, 200, readJson(SPEED_FILE));
-      if (req.method === 'POST') {
-        let body; try { body = JSON.parse(await readBody(req)); } catch (e) { if (e.status === 413) throw e; return sendJson(res, 400, { error: 'invalid JSON' }); }
-        const e = cleanSpeed(body); if (!e) return sendJson(res, 400, { error: 'invalid entry' });
-        const list = readJson(SPEED_FILE); list.unshift(e); writeJson(SPEED_FILE, list.slice(0, 200));
-        return sendJson(res, 201, e);
-      }
-      if (req.method === 'DELETE') { writeJson(SPEED_FILE, []); return sendJson(res, 200, { ok: true }); }
     }
 
     // speed
@@ -439,7 +431,10 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
+server.headersTimeout = 10000; server.requestTimeout = 30000;
+const LOOPBACK = new Set(['127.0.0.1', 'localhost', '::1']);
 if (require.main === module) {
+  if (!LOOPBACK.has(HOST)) console.warn(`WARNING: HOST=${HOST} is not loopback. The app has no login. Only do this inside a container whose port is published on 127.0.0.1.`);
   server.listen(PORT, HOST, () => console.log(`Connection Tester listening on http://${HOST}:${PORT}`));
 }
-module.exports = { validHost, cleanEntry, parsePingOutput, cleanSpeed, server };
+module.exports = { validHost, cleanEntry, parsePingOutput, server };

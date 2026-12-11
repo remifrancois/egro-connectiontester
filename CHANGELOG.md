@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.0
+- Speed test: when a test completes, the same "Save to history" pop-up as the monitor is offered (connection type, place, Wi-Fi name, network details, notes). Results are no longer saved silently.
+- History: new badge column (Ping / Speed test) and a filter by test type. Speed tests show download, upload, latency, jitter and DNS. CSV export includes the test type and speed columns.
+- Speed page: the speed history table now reads the saved speed tests from History and shows where they were run.
+- Security audit ([SECURITY-AUDIT.md](SECURITY-AUDIT.md)) and hardening: Content-Security-Policy and other security headers, `Sec-Fetch-Site` check (blocks cross-site GETs), Permissions-Policy, owner-only permissions on the `data/` files, 413 response for oversized request bodies, cap on concurrent API work, request timeouts, warning when `HOST` is not loopback, Docker image on Node 24, Node 22+ required. 11 new security tests (`npm test`).
+
 ## 2.0.0
 - **Simple / Enhanced switch** in the top bar. Simple is a plain ping (plus Features and Changelog). Enhanced adds everything below. The choice is remembered.
 - OpenAI and Anthropic endpoint presets.

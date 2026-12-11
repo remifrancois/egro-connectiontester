@@ -108,22 +108,6 @@
       </div>
       <pre id="mLog" aria-label="Ping log">Press Start.</pre>
 
-      <dialog id="saveBox" aria-labelledby="saveTitle"><form class="save" id="saveForm" method="dialog">
-        <h2 style="margin-top:0" id="saveTitle">Save to history</h2>
-        <div class="grid2">
-          <label class="field"><span>Connection type</span>
-            <select id="fType"><option value="wifi">Wi-Fi</option><option value="wired">Wired (Ethernet)</option>
-              <option value="mobile">Mobile (4G/5G)</option><option value="shared">Shared (hotspot / tethering)</option><option value="other">Other</option></select></label>
-          <label class="field"><span>Where are you?</span>
-            <select id="fPlace"><option value="office">Office</option><option value="home">Home</option><option value="outside">Outside</option>
-              <option value="free-hotspot">Free hotspot</option><option value="hotel">Hotel</option><option value="train">Train</option>
-              <option value="airplane">Airplane</option><option value="other">Other</option></select></label>
-        </div>
-        <label class="field"><span>Wi-Fi name (SSID). macOS hides it from apps, type it if you want it saved</span><input id="fSsid" maxlength="64" autocomplete="off"></label>
-        <div class="muted" id="netInfo" style="font-size:.85rem">Network details: not detected yet.</div>
-        <label class="field"><span>Free notes</span><textarea id="fNotes" maxlength="2000" placeholder="Anything useful: weather, crowd, router, VPN on/off…"></textarea></label>
-        <div class="row"><button class="btn" type="submit">Save</button><button class="btn ghost" type="button" id="fDetect">Detect network</button><button class="btn ghost" type="button" id="fDiscard">Discard</button><span id="fMsg" class="muted" role="status"></span></div>
-      </form></dialog>
     </div>
     <div class="col-viz">
       <h2 style="margin-top:0">Latency over time</h2>
@@ -186,8 +170,8 @@
     <div class="col-viz">
       <h2 style="margin-top:0">Transfers</h2><div class="bars" id="speedBars"><span class="muted">Results appear here.</span></div>
       <h2>Speed history</h2>
-      <div class="row"><button class="btn ghost sm" id="sClear">Clear speed history</button></div>
-      <table id="sTable"><thead><tr><th>When</th><th>↓ Mbps</th><th>↑ Mbps</th><th>Latency</th><th>Jitter</th><th>DNS</th></tr></thead><tbody></tbody></table>
+      <p class="hint" style="margin-top:0">When a test finishes you can save it to History. Saved tests appear here and in the History page.</p>
+      <table id="sTable"><thead><tr><th>When</th><th>↓ Mbps</th><th>↑ Mbps</th><th>Latency</th><th>Jitter</th><th>DNS</th><th>Where</th></tr></thead><tbody></tbody></table>
     </div>
   </div></section>
 
@@ -197,6 +181,7 @@
       <h1 id="h-hist">History</h1><p class="sub">Sessions saved when you stop a monitor run. Stored locally in <code>data/history.json</code>.</p>
       <div class="tools">
         <input type="search" id="hQ" placeholder="Search target, notes, Wi-Fi…" aria-label="Search history">
+        <select id="hKind" aria-label="Filter by test type"><option value="">Ping + Speed test</option><option value="ping">Ping</option><option value="speed">Speed test</option></select>
         <select id="hType" aria-label="Filter by connection type"><option value="">All connections</option><option value="wifi">Wi-Fi</option><option value="wired">Wired</option><option value="mobile">Mobile</option><option value="shared">Shared</option><option value="other">Other</option></select>
         <select id="hPlace" aria-label="Filter by place"><option value="">All places</option><option value="office">Office</option><option value="home">Home</option><option value="outside">Outside</option><option value="free-hotspot">Free hotspot</option><option value="hotel">Hotel</option><option value="train">Train</option><option value="airplane">Airplane</option><option value="other">Other</option></select>
       </div>
@@ -269,6 +254,24 @@
   <div>⚡ <strong>Connection Tester</strong> v<span id="ver"></span> · Built with Kiro v3 · Released under the <a href="https://opensource.org/licenses/MIT" target="_blank" rel="noopener noreferrer">MIT License</a> · <span id="repo"></span></div>
   <div class="legal">Provided "as is", without warranty of any kind. Use only against hosts you are allowed to test. AWS, Kiro, Anthropic, OpenAI, Cloudflare and Google are trademarks of their respective owners; this project is independent and is not affiliated with, endorsed by, or sponsored by them. The speed test uses Cloudflare's public speed endpoint, subject to Cloudflare's terms. Data stays on your machine.</div>
 </footer>
+
+<dialog id="saveBox" aria-labelledby="saveTitle"><form class="save" id="saveForm" method="dialog">
+        <h2 style="margin-top:0" id="saveTitle">Save to history</h2>
+        <p class="muted" id="saveSummary" style="margin-top:-.4rem"></p>
+        <div class="grid2">
+          <label class="field"><span>Connection type</span>
+            <select id="fType"><option value="wifi">Wi-Fi</option><option value="wired">Wired (Ethernet)</option>
+              <option value="mobile">Mobile (4G/5G)</option><option value="shared">Shared (hotspot / tethering)</option><option value="other">Other</option></select></label>
+          <label class="field"><span>Where are you?</span>
+            <select id="fPlace"><option value="office">Office</option><option value="home">Home</option><option value="outside">Outside</option>
+              <option value="free-hotspot">Free hotspot</option><option value="hotel">Hotel</option><option value="train">Train</option>
+              <option value="airplane">Airplane</option><option value="other">Other</option></select></label>
+        </div>
+        <label class="field"><span>Wi-Fi name (SSID). macOS hides it from apps, type it if you want it saved</span><input id="fSsid" maxlength="64" autocomplete="off"></label>
+        <div class="muted" id="netInfo" style="font-size:.85rem">Network details: not detected yet.</div>
+        <label class="field"><span>Free notes</span><textarea id="fNotes" maxlength="2000" placeholder="Anything useful: weather, crowd, router, VPN on/off…"></textarea></label>
+        <div class="row"><button class="btn" type="submit">Save</button><button class="btn ghost" type="button" id="fDetect">Detect network</button><button class="btn ghost" type="button" id="fDiscard">Discard</button><span id="fMsg" class="muted" role="status"></span></div>
+      </form></dialog>
 
 <dialog id="welcome" aria-labelledby="w-title">
   <h2 id="w-title">⚡ Welcome to Connection Tester</h2>

@@ -1,5 +1,5 @@
 'use strict';
-const VERSION = '2.0.0';
+const VERSION = '2.1.0';
 const REPO_URL = 'https://github.com/remifrancois/egro-connectiontester';
 
 const $ = (id) => document.getElementById(id);
@@ -349,21 +349,39 @@ function fillNet() {
            if (w.txRateMbps != null) parts.push(w.txRateMbps + ' Mbps link'); if (w.security) parts.push('security ' + w.security); }
   $('netInfo').textContent = 'Network details: ' + (parts.join(' · ') || n.note || 'none detected');
 }
-function openSave() { if (!$('saveBox').open) $('saveBox').showModal(); $('fMsg').textContent = ''; fillNet(); if (!mon.net) detectNet(); }
+// The same pop-up saves a monitor session (kind 'ping') or a finished speed test (kind 'speed').
+let saveCtx = { kind: 'ping' };
+function openSave(kind = 'ping', summary = '', data = null) {
+  saveCtx = { kind, data };
+  $('saveSummary').textContent = summary || (kind === 'ping' && mon.sent ? `Monitor session: ${mon.host}, ${mon.sent} sent, ${mon.lost} timeout(s).` : '');
+  if (!$('saveBox').open) $('saveBox').showModal(); $('fMsg').textContent = ''; fillNet(); if (!mon.net) detectNet();
+}
 $('fDetect').onclick = () => { mon.net = null; detectNet(); };
 $('fDiscard').onclick = () => { $('saveBox').close(); };
 closeOnBackdrop($('saveBox'));
 $('saveForm').onsubmit = async (ev) => {
   ev.preventDefault(); const ok = mon.sent - mon.lost, n = mon.net || {}, w = n.wifi || {}, st = Stats.summary(mon.vals);
+  const common = {
+    connectionType: $('fType').value, location: $('fPlace').value, notes: $('fNotes').value,
+    network: { interface: n.interface, port: n.port, ip: n.ip, gateway: n.gateway },
+    wifi: { ssid: $('fSsid').value.trim(), channel: w.channel, phyMode: w.phyMode, security: w.security, signal: w.signal, noise: w.noise, txRateMbps: w.txRateMbps },
+  };
   try {
+    if (saveCtx.kind === 'speed') {
+      const d = saveCtx.data;
+      await api('POST', '/api/history', { ...common, kind: 'speed', target: 'speed.cloudflare.com', startedAt: d.startedAt,
+        durationSec: Math.round((Date.now() - new Date(d.startedAt)) / 1000), downloadMbps: d.downloadMbps, uploadMbps: d.uploadMbps,
+        latencyMs: d.latencyMs, jitterMs: d.jitterMs, dnsMs: d.dnsMs });
+      $('fMsg').textContent = 'Saved to History.'; $('fNotes').value = ''; setTimeout(() => { $('saveBox').close(); }, 1200);
+      if ($('speed').classList.contains('active')) loadSpeedHist();
+      return;
+    }
     await api('POST', '/api/history', {
-      target: mon.host, startedAt: mon.startedAt, durationSec: Math.round((Date.now() - new Date(mon.startedAt)) / 1000),
+      kind: 'ping', target: mon.host, startedAt: mon.startedAt, durationSec: Math.round((Date.now() - new Date(mon.startedAt)) / 1000),
       sent: mon.sent, lost: mon.lost, lossPct: mon.sent ? +(mon.lost / mon.sent * 100).toFixed(1) : 0,
       minMs: ok ? +mon.min.toFixed(1) : null, avgMs: ok ? +(mon.sum / ok).toFixed(1) : null, maxMs: ok ? +mon.max.toFixed(1) : null,
       medianMs: st.median, p95Ms: st.p95, p99Ms: st.p99, jitterMs: st.jitter, intervalSec: Math.max(1, +$('mInt').value || 1), samples: mon.points,
-      connectionType: $('fType').value, location: $('fPlace').value, notes: $('fNotes').value,
-      network: { interface: n.interface, port: n.port, ip: n.ip, gateway: n.gateway },
-      wifi: { ssid: $('fSsid').value.trim(), channel: w.channel, phyMode: w.phyMode, security: w.security, signal: w.signal, noise: w.noise, txRateMbps: w.txRateMbps },
+      ...common,
     });
     $('fMsg').textContent = 'Saved to History.'; $('fNotes').value = ''; setTimeout(() => { $('saveBox').close(); }, 1200);
   } catch (e) { $('fMsg').textContent = 'Could not save: ' + e.message; }
@@ -374,20 +392,22 @@ let histCache = []; const cmpSel = new Set();
 const LABEL = { wifi:'Wi-Fi', wired:'Wired', mobile:'Mobile', shared:'Shared', other:'Other', office:'Office', home:'Home', outside:'Outside',
                 'free-hotspot':'Free hotspot', hotel:'Hotel', train:'Train', airplane:'Airplane' };
 const lab = (k) => LABEL[k] || k;
-const repMs = (e) => e.medianMs ?? e.avgMs;
+const repMs = (e) => e.kind === 'speed' ? null : (e.medianMs ?? e.avgMs);
+const isSpeed = (e) => e.kind === 'speed';
+const kindBadge = (e) => isSpeed(e) ? '<span class="badge speed">Speed test</span>' : '<span class="badge ping">Ping</span>';
 function histFiltered() {
-  const q = $('hQ').value.trim().toLowerCase(), t = $('hType').value, p = $('hPlace').value;
-  return histCache.filter((e) => (!t || e.connectionType === t) && (!p || e.location === p) &&
-    (!q || [e.target, e.notes, e.wifi && e.wifi.ssid, lab(e.connectionType), lab(e.location), e.network && e.network.ip].join(' ').toLowerCase().includes(q)));
+  const q = $('hQ').value.trim().toLowerCase(), t = $('hType').value, p = $('hPlace').value, k = $('hKind').value;
+  return histCache.filter((e) => (!k || (isSpeed(e) ? 'speed' : 'ping') === k) && (!t || e.connectionType === t) && (!p || e.location === p) &&
+    (!q || [isSpeed(e) ? 'speed test' : 'ping', e.target, e.notes, e.wifi && e.wifi.ssid, lab(e.connectionType), lab(e.location), e.network && e.network.ip].join(' ').toLowerCase().includes(q)));
 }
 function aggBars(el, key) {
-  const g = {}; for (const e of histCache) { const v = repMs(e); if (v != null) (g[e[key]] = g[e[key]] || []).push(v); }
+  const g = {}; for (const e of histCache.filter((x) => !isSpeed(x))) { const v = repMs(e); if (v != null) (g[e[key]] = g[e[key]] || []).push(v); }
   const rows = Object.entries(g).map(([k, a]) => [k, a.reduce((x, y) => x + y, 0) / a.length, a.length]).sort((a, b) => a[1] - b[1]);
   const max = Math.max(1, ...rows.map((r) => r[1]));
   el.innerHTML = rows.map(([k, v, n]) => `<div class="brow"><span class="lbl">${esc(lab(k))} (${n})</span><div class="t"><div class="${band(v)}" style="width:${Math.max(2, v / max * 100)}%"></div></div><span class="v">${pill(v)}</span></div>`).join('') || '<span class="muted">No data.</span>';
 }
 function drawCompare() {
-  const sel = histCache.filter((e) => cmpSel.has(e.id)).slice(0, 4), withS = sel.filter((e) => e.samples && e.samples.length);
+  const sel = histCache.filter((e) => cmpSel.has(e.id) && !isSpeed(e)).slice(0, 4), withS = sel.filter((e) => e.samples && e.samples.length);
   $('hCmpLegend').innerHTML = sel.map((e, k) => `<span><i class="sw" style="background:${PALETTE[k]}"></i>${esc(new Date(e.savedAt).toLocaleDateString() + ' ' + lab(e.location) + '/' + lab(e.connectionType))}${e.samples && e.samples.length ? '' : ' (no samples)'}</span>`).join('') || '<span class="muted">Nothing selected.</span>';
   drawChart($('hCmp'), { series: withS.map((e) => ({ label: new Date(e.savedAt).toLocaleDateString() + ' ' + lab(e.location), pts: e.samples })), windowN: Math.max(2, ...withS.map((e) => e.samples.length)) });
 }
@@ -398,26 +418,34 @@ async function loadHistory() {
 function renderHistory() {
   const list = histFiltered();
   $('hCount').textContent = list.length === histCache.length ? histCache.length + ' session(s)' : `${list.length} of ${histCache.length} session(s)`;
-  $('hList').innerHTML = histCache.length ? (list.length ? '' : '<p class="muted">No session matches the filters.</p>') : '<p class="muted">No saved sessions yet. Run the monitor, stop it, and save.</p>';
+  $('hList').innerHTML = histCache.length ? (list.length ? '' : '<p class="muted">No session matches the filters.</p>') : '<p class="muted">No saved sessions yet. Run the monitor or a speed test, then save it.</p>';
   for (const e of list) {
     const d = document.createElement('details'); d.className = 'h'; d.dataset.id = e.id;
     const w = e.wifi || {}, n = e.network || {}, hasS = e.samples && e.samples.length;
-    d.innerHTML = `<summary><strong>${esc(new Date(e.savedAt).toLocaleString())}</strong><span class="mono">${esc(e.target)}</span>
-      <span class="chip">${esc(lab(e.connectionType))}</span><span class="chip">${esc(lab(e.location))}</span>
-      ${repMs(e) != null ? pill(repMs(e)) : '<span class="pill r">no reply</span>'}<span class="muted">${e.lossPct ?? 0}% loss</span></summary>
-      <dl><dt>Duration</dt><dd>${e.durationSec ?? '–'} s, ${e.sent ?? 0} sent, ${e.lost ?? 0} timeouts</dd>
+    const sp = isSpeed(e), when = `<strong>${esc(new Date(e.savedAt).toLocaleString())}</strong>`;
+    const chips = `<span class="chip">${esc(lab(e.connectionType))}</span><span class="chip">${esc(lab(e.location))}</span>`;
+    const summary = sp
+      ? `<summary>${kindBadge(e)}${when}${chips}<span class="pill g">↓ ${fmt(e.downloadMbps, 1)} Mbps</span><span class="pill g">↑ ${fmt(e.uploadMbps, 1)} Mbps</span></summary>`
+      : `<summary>${kindBadge(e)}${when}<span class="mono">${esc(e.target)}</span>${chips}${repMs(e) != null ? pill(repMs(e)) : '<span class="pill r">no reply</span>'}<span class="muted">${e.lossPct ?? 0}% loss</span></summary>`;
+    const rows = sp
+      ? `<dt>Test</dt><dd>${e.durationSec ?? '–'} s against ${esc(e.target)}</dd>
+      <dt>Download / Upload</dt><dd>${fmt(e.downloadMbps, 1)} / ${fmt(e.uploadMbps, 1)} Mbps</dd>
+      <dt>Latency / Jitter</dt><dd>${fmt(e.latencyMs)} ms / ${fmt(e.jitterMs, 1)} ms</dd>
+      <dt>DNS lookup</dt><dd>${fmt(e.dnsMs, 1)} ms</dd>`
+      : `<dt>Duration</dt><dd>${e.durationSec ?? '–'} s, ${e.sent ?? 0} sent, ${e.lost ?? 0} timeouts</dd>
       <dt>Min / Avg / Max</dt><dd>${e.minMs ?? '–'} / ${e.avgMs ?? '–'} / ${e.maxMs ?? '–'} ms</dd>
-      <dt>Median / P95 / P99</dt><dd>${fmt(e.medianMs, 1)} / ${fmt(e.p95Ms, 1)} / ${fmt(e.p99Ms, 1)} ms${e.jitterMs != null ? ` · jitter ${e.jitterMs.toFixed(1)} ms` : ''}</dd>
+      <dt>Median / P95 / P99</dt><dd>${fmt(e.medianMs, 1)} / ${fmt(e.p95Ms, 1)} / ${fmt(e.p99Ms, 1)} ms${e.jitterMs != null ? ` · jitter ${e.jitterMs.toFixed(1)} ms` : ''}</dd>`;
+    const chart = sp ? '' : hasS ? `<canvas class="sess hov" data-sid="${esc(e.id)}" aria-label="Latency of this session over time" role="img"></canvas>` : '<p class="hint">No samples were stored for this older session.</p>';
+    const cmp = sp ? '' : `<label><input type="checkbox" data-cmp="${esc(e.id)}" ${cmpSel.has(e.id) ? 'checked' : ''} ${hasS ? '' : 'disabled'}> Compare</label>`;
+    d.innerHTML = `${summary}<dl>${rows}
       <dt>Interface</dt><dd>${esc([n.port, n.interface, n.ip, n.gateway && 'gw ' + n.gateway].filter(Boolean).join(' · ') || '–')}</dd>
       ${w.ssid || w.channel ? `<dt>Wi-Fi</dt><dd>${esc([w.ssid, w.channel, w.phyMode, w.signal && 'signal ' + w.signal, w.txRateMbps != null && w.txRateMbps + ' Mbps', w.security].filter(Boolean).join(' · '))}</dd>` : ''}
-      <dt>Notes</dt><dd>${esc(e.notes) || '–'}</dd></dl>
-      ${hasS ? `<canvas class="sess hov" data-sid="${esc(e.id)}" aria-label="Latency of this session over time" role="img"></canvas>` : '<p class="hint">No samples were stored for this older session.</p>'}
-      <div class="row"><label><input type="checkbox" data-cmp="${esc(e.id)}" ${cmpSel.has(e.id) ? 'checked' : ''} ${hasS ? '' : 'disabled'}> Compare</label>
-        <button class="btn ghost sm" data-edit="${esc(e.id)}">Edit</button><button class="btn ghost sm" data-del="${esc(e.id)}">Delete</button></div>`;
+      <dt>Notes</dt><dd>${esc(e.notes) || '–'}</dd></dl>${chart}
+      <div class="row">${cmp}<button class="btn ghost sm" data-edit="${esc(e.id)}">Edit</button><button class="btn ghost sm" data-del="${esc(e.id)}">Delete</button></div>`;
     $('hList').appendChild(d);
   }
   const max = Math.max(1, ...histCache.map((e) => repMs(e) || 0));
-  $('hBars').innerHTML = list.slice(0, 30).map((e) => `<div class="brow"><span class="lbl" title="${esc(e.target)}">${esc(lab(e.location) + ' · ' + lab(e.connectionType))}</span>
+  $('hBars').innerHTML = list.filter((e) => !isSpeed(e)).slice(0, 30).map((e) => `<div class="brow"><span class="lbl" title="${esc(e.target)}">${esc(lab(e.location) + ' · ' + lab(e.connectionType))}</span>
     <div class="t"><div class="${repMs(e) != null ? band(repMs(e)) : 'r'}" style="width:${repMs(e) != null ? Math.max(2, repMs(e) / max * 100) : 100}%"></div></div>
     <span class="v">${repMs(e) != null ? pill(repMs(e)) : '–'}</span></div>`).join('') || '<span class="muted">No data.</span>';
   aggBars($('hByType'), 'connectionType'); aggBars($('hByPlace'), 'location'); drawCompare();
@@ -426,7 +454,7 @@ const sessChart = (cv) => { const e = histCache.find((x) => x.id === cv.dataset.
   if (!cv._wired) { attachHover(cv); cv._wired = true; }
   drawChart(cv, { series: [{ label: 'ms', pts: e.samples, times: [] }], windowN: Math.max(2, e.samples.length), trend: true, K: +$('cK').value }); };
 $('hList').addEventListener('toggle', (ev) => { if (ev.target.open) { const cv = ev.target.querySelector('canvas.sess'); if (cv) sessChart(cv); } }, true);
-['hQ', 'hType', 'hPlace'].forEach((i) => { $(i).oninput = renderHistory; });
+['hQ', 'hKind', 'hType', 'hPlace'].forEach((i) => { $(i).oninput = renderHistory; });
 
 let editId = null;
 $('hList').onclick = async (ev) => {
@@ -456,8 +484,8 @@ $('hExport').onclick = () => download('connection-tester-history.json', 'applica
 // CSV cells starting with = + - @ are prefixed with ' so spreadsheets never run them as formulas.
 const csvCell = (v) => { let s = v == null ? '' : String(v); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
 $('hCsv').onclick = () => {
-  const cols = ['savedAt', 'target', 'durationSec', 'sent', 'lost', 'lossPct', 'minMs', 'medianMs', 'avgMs', 'p95Ms', 'p99Ms', 'maxMs', 'jitterMs', 'connectionType', 'location', 'ssid', 'ip', 'notes'];
-  const rows = histFiltered().map((e) => cols.map((c) => csvCell(c === 'ssid' ? e.wifi && e.wifi.ssid : c === 'ip' ? e.network && e.network.ip : e[c])).join(','));
+  const cols = ['kind', 'savedAt', 'target', 'durationSec', 'sent', 'lost', 'lossPct', 'minMs', 'medianMs', 'avgMs', 'p95Ms', 'p99Ms', 'maxMs', 'jitterMs', 'downloadMbps', 'uploadMbps', 'latencyMs', 'dnsMs', 'connectionType', 'location', 'ssid', 'ip', 'notes'];
+  const rows = histFiltered().map((e) => cols.map((c) => csvCell(c === 'kind' ? (e.kind || 'ping') : c === 'ssid' ? e.wifi && e.wifi.ssid : c === 'ip' ? e.network && e.network.ip : e[c])).join(','));
   download('connection-tester-history.csv', 'text/csv', [cols.join(','), ...rows].join('\n'));
 };
 $('hImport').onclick = () => $('hFile').click();
@@ -509,19 +537,18 @@ $('rGroup').onchange = () => drawRegions(); $('rSort').onchange = () => drawRegi
 const DL_SIZES = [1e6, 5e6, 10e6, 25e6], UL_SIZES = [1e6, 5e6, 10e6];
 async function loadSpeedHist() {
   try {
-    const l = await api('GET', '/api/speed/history');
-    $('sTable').tBodies[0].innerHTML = l.slice(0, 15).map((e) => `<tr><td>${esc(new Date(e.at).toLocaleString())}</td><td>${fmt(e.downloadMbps, 1)}</td><td>${fmt(e.uploadMbps, 1)}</td><td>${fmt(e.latencyMs)}</td><td>${fmt(e.jitterMs, 1)}</td><td>${fmt(e.dnsMs, 1)}</td></tr>`).join('')
-      || '<tr><td colspan="6" class="muted">No saved results yet.</td></tr>';
-  } catch (e) { $('sTable').tBodies[0].innerHTML = `<tr><td colspan="6" class="fail">${esc(e.message)}</td></tr>`; }
+    const l = (await api('GET', '/api/history')).filter(isSpeed);
+    $('sTable').tBodies[0].innerHTML = l.slice(0, 15).map((e) => `<tr><td>${esc(new Date(e.savedAt).toLocaleString())}</td><td>${fmt(e.downloadMbps, 1)}</td><td>${fmt(e.uploadMbps, 1)}</td><td>${fmt(e.latencyMs)}</td><td>${fmt(e.jitterMs, 1)}</td><td>${fmt(e.dnsMs, 1)}</td><td>${esc(lab(e.connectionType) + ' · ' + lab(e.location))}</td></tr>`).join('')
+      || '<tr><td colspan="7" class="muted">No saved speed tests yet.</td></tr>';
+  } catch (e) { $('sTable').tBodies[0].innerHTML = `<tr><td colspan="7" class="fail">${esc(e.message)}</td></tr>`; }
 }
-$('sClear').onclick = async () => { if (confirm('Clear the speed test history?')) { try { await api('DELETE', '/api/speed/history'); } catch {} loadSpeedHist(); } };
 $('speedGo').onclick = async () => {
   $('speedGo').disabled = true; ['dl', 'ul'].forEach((i) => setVal(i, '–', 'Mbps')); ['lat', 'jit', 'dnsv'].forEach((i) => setVal(i, '–', 'ms'));
   const rows = []; const total = 2 + DL_SIZES.length + UL_SIZES.length; let step = 0;
   const tickS = (m) => { $('phase').textContent = m; $('bar').style.width = (step / total * 100) + '%'; };
   const drawRows = () => { const max = Math.max(1, ...rows.map((r) => r.mbps));
     $('speedBars').innerHTML = rows.map((r) => `<div class="brow"><span class="lbl">${r.label}</span><div class="t"><div class="n" style="width:${Math.max(2, r.mbps / max * 100)}%"></div></div><span class="v">${r.mbps.toFixed(1)} Mbps</span></div>`).join(''); };
-  const out = {};
+  const out = { startedAt: new Date().toISOString() };
   try {
     tickS('Measuring DNS lookup…'); const dn = await api('POST', '/api/dns?host=speed.cloudflare.com'); step++;
     if (dn.ok) { out.dnsMs = dn.avgMs; setVal('dnsv', dn.avgMs.toFixed(1), 'ms'); } else setVal('dnsv', 'n/a');
@@ -536,7 +563,10 @@ $('speedGo').onclick = async () => {
       best = Math.max(best, u.mbps); out.uploadMbps = best; setVal('ul', best.toFixed(1), 'Mbps'); rows.push({ label: `↑ ${s / 1e6} MB`, mbps: u.mbps }); drawRows();
       if (u.seconds > 8) break; }
     step = total; tickS('Done');
-    await api('POST', '/api/speed/history', out); loadSpeedHist();
+    if (out.downloadMbps != null && out.uploadMbps != null) {
+      mon.net = null;
+      openSave('speed', `Speed test: ↓ ${out.downloadMbps.toFixed(1)} Mbps · ↑ ${out.uploadMbps.toFixed(1)} Mbps · latency ${fmt(out.latencyMs)} ms${out.dnsMs != null ? ' · DNS ' + out.dnsMs.toFixed(1) + ' ms' : ''}.`, out);
+    }
   } catch (e) { $('phase').textContent = 'Error: ' + e.message; }
   finally { $('speedGo').disabled = false; }
 };

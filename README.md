@@ -22,7 +22,7 @@ Built with **Kiro v3**.
 
 ## Requirements
 
-- Node.js 18 or later (no npm dependencies).
+- Node.js 22 or later (no npm dependencies). Older releases are end-of-life.
 - macOS is the primary platform (network details use `route`, `networksetup`, `system_profiler`). Linux works for ping, regions and speed test; network details are macOS only. Windows: ping output parsing and flags are implemented but not tested on a real Windows machine; network details are not collected.
 
 ## Run
@@ -60,7 +60,10 @@ Always publish on `127.0.0.1` as shown. The server listens on `0.0.0.0` inside t
 ## Security
 
 - Listens on `127.0.0.1` only. Outside Docker, do not set `HOST=0.0.0.0`: the app has no login and can run pings and TCP connects on behalf of whoever reaches it.
-- Rejects requests whose `Host` header is not `127.0.0.1:PORT` or `localhost:PORT` (DNS rebinding), and cross-site `POST` / `DELETE` (`Origin` check).
+- Rejects requests whose `Host` header is not `127.0.0.1:PORT` or `localhost:PORT` (DNS rebinding), cross-site `POST` / `PATCH` / `DELETE` (`Origin` check) and any request the browser labels cross-site or same-site (`Sec-Fetch-Site`).
+- Strict Content-Security-Policy (no inline script, no third-party connections, no framing), `nosniff`, no referrer. Static files come from an exact allowlist.
+- Data files are owner-only (`data/` is mode 700, files 600). Request bodies are size-limited and concurrent API work is capped.
+- Full audit report: [SECURITY-AUDIT.md](SECURITY-AUDIT.md).
 - Hosts are validated (hostname or IPv4 only) and passed to `ping` without a shell.
 - History is stored in `data/history.json` and speed results in `data/speed.json` on your machine (it can contain your IP, Wi-Fi details and notes). It is git-ignored. Do not commit it.
 

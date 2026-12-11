@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { validHost, cleanEntry, parsePingOutput, cleanSpeed } = require('../server.js');
+const { validHost, cleanEntry, parsePingOutput } = require('../server.js');
 
 test('validHost accepts hostnames and IPv4 only', () => {
   for (const h of ['kiro.dev', 'api.anthropic.com', '1.1.1.1', 'localhost']) assert.ok(validHost(h), h);
@@ -28,7 +28,8 @@ test('cleanEntry keeps id and date only on import', () => {
   assert.strictEqual(cleanEntry(b).id === id, false);
   const k = cleanEntry(b, true); assert.strictEqual(k.id, id); assert.strictEqual(k.savedAt, '2026-01-02T03:04:05.000Z');
 });
-test('cleanSpeed keeps numbers only', () => {
-  const s = cleanSpeed({ downloadMbps: 100, uploadMbps: 'x', latencyMs: 12 });
-  assert.strictEqual(s.downloadMbps, 100); assert.strictEqual(s.uploadMbps, null);
+test('cleanEntry keeps speed test fields and kind', () => {
+  const s = cleanEntry({ target: 'speed.cloudflare.com', kind: 'speed', downloadMbps: 100, uploadMbps: 'x', latencyMs: 12, dnsMs: 5 });
+  assert.strictEqual(s.kind, 'speed'); assert.strictEqual(s.downloadMbps, 100); assert.strictEqual(s.uploadMbps, null); assert.strictEqual(s.latencyMs, 12);
+  assert.strictEqual(cleanEntry({ target: 'kiro.dev', kind: 'bogus' }).kind, 'ping');
 });
